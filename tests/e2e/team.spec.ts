@@ -338,7 +338,7 @@ test("player administration, profile photos, friendly matches and Man of the Mat
   const starChoices=page.locator(".star-choices").first();
   await expect(starChoices.locator("label")).toHaveCount(9);
   await expect(page.getByRole("radio",{name:"3 stjärnor till QA Player"})).toBeChecked();
-  await page.getByRole("radio",{name:"2,5 stjärnor till QA Player"}).check();
+  await starChoices.getByText("2,5",{exact:true}).click();
   await expect(page.locator(".star-choice-preview")).toContainText("2,5 av 5");
   const starBox=await starChoices.boundingBox();
   const fieldsetBox=await page.locator(".vote-form fieldset").first().boundingBox();
