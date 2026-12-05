@@ -123,10 +123,13 @@ await db.query(`
   CREATE TABLE IF NOT EXISTS match_rating (
     match_id integer NOT NULL, voter_user_id text NOT NULL,
     player_id text NOT NULL REFERENCES roster(id) ON DELETE CASCADE,
-    stars integer NOT NULL CHECK(stars BETWEEN 1 AND 5),
+    stars double precision NOT NULL,
     PRIMARY KEY(match_id,voter_user_id,player_id),
     FOREIGN KEY(match_id,voter_user_id) REFERENCES match_vote(match_id,voter_user_id) ON DELETE CASCADE
   );
+  ALTER TABLE match_rating DROP CONSTRAINT IF EXISTS match_rating_stars_check;
+  ALTER TABLE match_rating ALTER COLUMN stars TYPE double precision USING stars::double precision;
+  ALTER TABLE match_rating ADD CONSTRAINT match_rating_stars_check CHECK(stars BETWEEN 1 AND 5 AND stars * 2 = trunc(stars * 2));
   WITH motm_votes AS (
     SELECT v.match_id,v.motm_player_id,
       COUNT(DISTINCT v.voter_user_id)::int AS votes
@@ -138,7 +141,7 @@ await db.query(`
     WHERE v.motm_player_id IS NOT NULL
     GROUP BY v.match_id,v.motm_player_id
   ), stars_given AS (
-    SELECT v.match_id,voter.id AS player_id,COALESCE(SUM(rating.stars),0)::int AS stars_given
+    SELECT v.match_id,voter.id AS player_id,COALESCE(SUM(rating.stars),0)::double precision AS stars_given
     FROM match_vote v
     JOIN roster voter ON voter.user_id=v.voter_user_id
     JOIN match_presence vp ON vp.match_id=v.match_id AND vp.player_id=voter.id AND vp.status IN ('played','spectator')

@@ -336,28 +336,35 @@ test("player administration, profile photos, friendly matches and Man of the Mat
   await page.goto("/#played");
   await page.locator(".match-row").filter({hasText:"QA Voting UI"}).click();
   const starChoices=page.locator(".star-choices").first();
-  await expect(starChoices.locator("label")).toHaveCount(5);
+  await expect(starChoices.locator("label")).toHaveCount(9);
   await expect(page.getByRole("radio",{name:"3 stjärnor till QA Player"})).toBeChecked();
+  await starChoices.getByText("2,5",{exact:true}).click();
+  await expect(page.locator(".star-choice-preview")).toContainText("2,5 av 5");
   const starBox=await starChoices.boundingBox();
   const fieldsetBox=await page.locator(".vote-form fieldset").first().boundingBox();
   expect(starBox).not.toBeNull(); expect(fieldsetBox).not.toBeNull();
   expect(starBox!.x+starBox!.width).toBeLessThanOrEqual(fieldsetBox!.x+fieldsetBox!.width);
+  for (const invalidStars of [0.5,1.25,5.5]) {
+    expect((await player.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:null,ratings:[{playerId:"qa-admin",stars:invalidStars}]}})).status()).toBe(400);
+  }
   expect((await player.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:"qa-admin",ratings:[{playerId:"qa-player",stars:5}]}})).status()).toBe(400);
   expect((await player.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:"qa-admin",ratings:[{playerId:"qa-spectator",stars:5}]}})).status()).toBe(400);
-  expect((await player.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:"qa-admin",ratings:[{playerId:"qa-admin",stars:4}]}})).status()).toBe(200);
-  expect((await spectator.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:null,ratings:[{playerId:"qa-player",stars:5}]}})).status()).toBe(200);
-  expect((await admin.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:"qa-player",ratings:[{playerId:"qa-player",stars:2}]}})).status()).toBe(200);
+  expect((await player.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:"qa-admin",ratings:[{playerId:"qa-admin",stars:3}]}})).status()).toBe(200);
+  expect((await spectator.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:null,ratings:[{playerId:"qa-player",stars:5},{playerId:"qa-admin",stars:1.5}]}})).status()).toBe(200);
+  expect((await admin.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:"qa-player",ratings:[{playerId:"qa-player",stars:2.5}]}})).status()).toBe(200);
   expect((await admin.post("/api/match-votes",{headers,data:{type:"close",matchId}})).status()).toBe(200);
   const votes=await (await admin.get(`/api/match-votes?matchId=${matchId}`)).json();
   expect(votes.closed).toBe(true);
-  expect(votes.winnerId).toBe("qa-player"); // Tie on MOTM votes; qa-player gave more stars.
-  expect(votes.ratings.find((r:{playerId:string})=>r.playerId==="qa-admin")).toMatchObject({average:4});
-  expect(votes.ratings.find((r:{playerId:string})=>r.playerId==="qa-player")).toMatchObject({average:3.5});
+  expect(votes.winnerId).toBe("qa-player"); // MOTM vote tie; qa-player's 3 stars beat qa-admin's 2.5.
+  expect(votes.ratings.find((r:{playerId:string})=>r.playerId==="qa-admin")).toMatchObject({average:3});
+  expect(votes.ratings.find((r:{playerId:string})=>r.playerId==="qa-player")).toMatchObject({average:3.75});
+  const spectatorVotes=await (await spectator.get(`/api/match-votes?matchId=${matchId}`)).json();
+  expect(spectatorVotes.ownRatings).toContainEqual({playerId:"qa-admin",stars:1.5});
   expect(votes.ratings.some((r:{count?:number})=>r.count!==undefined)).toBe(false);
   await page.reload();
   await page.locator(".match-row").filter({hasText:"QA Voting UI"}).click();
   const qaPlayerResult=page.locator(".rating-results > div").filter({hasText:"QA Player"});
-  await expect(qaPlayerResult.locator(".rating-star").nth(3)).toHaveAttribute("data-fill","50");
+  await expect(qaPlayerResult.locator(".rating-star").nth(3)).toHaveAttribute("data-fill","75");
   await browser.close();
   expect((await player.post("/api/match-votes",{headers,data:{type:"vote",matchId,motmPlayerId:"qa-admin",ratings:[{playerId:"qa-admin",stars:1}]}})).status()).toBe(409);
   expect((await admin.post("/api/match-votes",{headers,data:{type:"open",matchId}})).status()).toBe(200);
