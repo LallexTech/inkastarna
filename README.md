@@ -25,7 +25,7 @@ Synk sker när appen öppnas och den sparade informationen är äldre än 15 min
 
 Spelare registrerar sitt eget förnamn från den förinlagda truppen. Varje spelarprofil kan kopplas till ett konto. Administratörsadressen sätts via `ADMIN_EMAILS`; administratören behöver en separat privat `ADMIN_JOIN_CODE` vid registreringen. `ADMIN_PLAYER_NAME` reserverar lagledarens spelarprofil. Den vanliga lagkoden ger inte möjlighet att registrera administratörskontot.
 
-E-postverifiering och automatisk lösenordsåterställning är ännu inte anslutna. Ingen e-post skickas av appen. Lagkoden ska bara delas med laget. `ADMIN_EMAILS` anger den ursprungliga administratören; lagledare kan sedan tilldela eller ta bort lagledarbehörighet för andra registrerade spelare i Truppen. Minst en databasbaserad lagledare kan inte tas bort av en icke-administratör. Konto-, profil- och kallelsedata finns i databasen, aldrig i Git. Förhandsmiljö och produktion har separata databaser och separata hemligheter.
+Om en spelare glömmer sitt lösenord kan en administratör skapa ett tillfälligt lösenord under Truppen. Dela det direkt med spelaren; det visas bara en gång. Spelaren loggar in med sin befintliga e-postadress och byter sedan lösenord i spelarprofilen. Kontot och all kopplad statistik behålls, och spelarens befintliga sessioner avslutas vid återställning. Ingen separat e-posttjänst behövs. E-postverifiering är inte aktiverad. Lagkoden ska bara delas med laget. `ADMIN_EMAILS` anger den ursprungliga administratören; lagledare kan sedan tilldela eller ta bort lagledarbehörighet för andra registrerade spelare i Truppen. Minst en databasbaserad lagledare kan inte tas bort av en icke-administratör. Konto-, profil- och kallelsedata finns i databasen, aldrig i Git. Förhandsmiljö och produktion har separata databaser och separata hemligheter.
 
 ## Lokal utveckling
 
@@ -63,7 +63,7 @@ npm run build
 npm run test:e2e
 ```
 
-Webbläsartesterna täcker mobilnavigation, PWA-ikoner/offline, registreringskod, skyddat administratörskonto, inloggning, sparade kallelsesvar, CSRF och behörigheter för laguppställningen. De skapar och städar bort två specifika QA-konton. Kör mot utvecklingsdatabasen, aldrig mot produktion. CI använder en disponibel Postgres-databas och en normaliserad matchfixture för att vara oberoende av Korpens tillgänglighet. Produktionsappen använder alltid Korpens riktiga data.
+Webbläsartesterna täcker mobilnavigation, PWA-ikoner/offline, registreringskod, skyddat administratörskonto, inloggning, halva stjärnbetyg, sparade kallelsesvar, CSRF och behörigheter för laguppställningen. De skapar och städar bort två specifika QA-konton. Kör mot utvecklingsdatabasen, aldrig mot produktion. CI använder en disponibel Postgres-databas och en normaliserad matchfixture för att vara oberoende av Korpens tillgänglighet. Produktionsappen använder alltid Korpens riktiga data.
 
 ## Brancher och release
 

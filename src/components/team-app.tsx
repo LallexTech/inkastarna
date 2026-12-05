@@ -126,8 +126,8 @@ function TeamShirt({ size = 24 }: { size?: number }) {
     </svg>
   );
 }
-function StarRating({value,size=14}:{value:number;size?:number}) {
-  const shown=Math.max(3,Math.min(5,value));
+function StarRating({value,size=14,minimum=3}:{value:number;size?:number;minimum?:number}) {
+  const shown=Math.max(minimum,Math.min(5,value));
   return <span className="rating-stars" aria-label={`${shown.toFixed(1)} av 5 stjärnor`}>{[1,2,3,4,5].map((n)=>{const fill=Math.max(0,Math.min(1,shown-n+1));return <span className="rating-star" data-fill={Math.round(fill*100)} key={n}><Star className="rating-star-outline" size={size}/><Star className="rating-star-fill" size={size} fill="currentColor" style={{clipPath:`inset(0 ${100-fill*100}% 0 0)`}}/></span>;})}</span>;
 }
 function Empty({
@@ -202,6 +202,7 @@ export default function TeamApp() {
     [installOpen, setInstallOpen] = useState(false),
     [profileOpen, setProfileOpen] = useState(false),
     [mobileOpen, setMobileOpen] = useState(false);
+  const [temporaryPassword, setTemporaryPassword] = useState<{playerName:string;password:string}|null>(null);
   const [inviteCode, setInviteCode] = useState("");
   const [editPlayer, setEditPlayer] = useState<TeamData["players"][number] | null | undefined>(undefined);
   const [gameProfilePlayer, setGameProfilePlayer] = useState<TeamData["players"][number] | null | undefined>(undefined);
@@ -439,6 +440,17 @@ export default function TeamApp() {
     } finally {
       setBusy(false);
     }
+  }
+  async function resetPlayerPassword(player: TeamData["players"][number]) {
+    if (!window.confirm(`Skapa ett nytt tillfälligt lösenord åt ${player.name}? Spelarens befintliga sessioner avslutas.`)) return;
+    setBusy(true);
+    try {
+      const response=await fetch("/api/team",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"resetPlayerPassword",playerId:player.id})});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Lösenordet kunde inte återställas.");
+      setTemporaryPassword({playerName:player.name,password:result.temporaryPassword});
+    } catch(error) { notify(error instanceof Error?error.message:"Lösenordet kunde inte återställas."); }
+    finally { setBusy(false); }
   }
   async function voteAction(data:Record<string,unknown>,matchId:number) {
     setBusy(true);
@@ -1375,6 +1387,7 @@ export default function TeamApp() {
                                     {!p.hasAccount && <small> · behöver skapa konto</small>}
                                   </span>
                                   <div className="role-actions">
+                                    {team?.admin && p.hasAccount && <button className="button subtle" disabled={busy} onClick={()=>void resetPlayerPassword(p)}>Återställ lösenord</button>}
                                     <button className={`button ${isLeader ? "subtle" : "dark"}`} disabled={busy || !p.hasAccount} onClick={()=>void save({type:"teamLeader",playerId:p.id,enabled:!isLeader})}>{isLeader ? "Ta bort lagledare" : "Gör till lagledare"}</button>
                                     <button className={`button ${isAdmin ? "subtle" : "dark"}`} disabled={busy || !p.hasAccount || p.rootAdmin} onClick={()=>void save({type:"teamAdmin",playerId:p.id,enabled:!isAdmin})}>{p.rootAdmin ? "Huvudadministratör" : isAdmin ? "Ta bort admin" : "Gör till admin"}</button>
                                   </div>
@@ -1645,6 +1658,11 @@ export default function TeamApp() {
           }}
         />
       )}
+      {temporaryPassword && <Modal title={`Tillfälligt lösenord · ${temporaryPassword.playerName}`} onClose={()=>setTemporaryPassword(null)}>
+        <p className="form-note">Lämna lösenordet direkt till spelaren. Det visas bara nu. Spelaren loggar in med sin vanliga e-postadress och byter sedan lösenord under sin spelarprofil. Matchdata och röster finns kvar.</p>
+        <label>Tillfälligt lösenord<input readOnly value={temporaryPassword.password} onFocus={(event)=>event.currentTarget.select()} /></label>
+        <button className="button dark full" onClick={async()=>{try{await navigator.clipboard.writeText(temporaryPassword.password);notify("Det tillfälliga lösenordet är kopierat.");}catch{notify("Kopieringen misslyckades. Markera och kopiera lösenordet manuellt.");}}}><Copy size={16}/> Kopiera lösenord</button>
+      </Modal>}
       {installOpen && (
         <Modal
           title="Installera Inkastarna"
@@ -2035,6 +2053,7 @@ function AuthModal({
       </form>
       <button
         className="auth-switch"
+        type="button"
         onClick={() => {
           setRegister(!register);
           setError("");
@@ -2048,7 +2067,7 @@ function AuthModal({
       <p className="form-note">
         {register
           ? "Kontot kopplas till ditt namn i truppen. Använd bara ditt eget namn."
-          : "Glömt lösenord? Kontakta lagledaren. Automatisk återställning via e-post är ännu inte ansluten."}
+          : "Har du glömt lösenordet? Be en lagadministratör skapa ett nytt tillfälligt lösenord åt dig."}
       </p>
     </Modal>
   );
@@ -2071,6 +2090,24 @@ function ProfileModal({
 }) {
   const player = team?.players.find((p) => p.id === team.playerId);
   const [copied, setCopied] = useState(false);
+  const [passwordError,setPasswordError]=useState("");
+  const [passwordChanged,setPasswordChanged]=useState(false);
+  const [passwordBusy,setPasswordBusy]=useState(false);
+  async function changePassword(event:React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();setPasswordError("");setPasswordChanged(false);
+    const form=new FormData(event.currentTarget);
+    const formElement=event.currentTarget;
+    const currentPassword=String(form.get("currentPassword")??"");
+    const newPassword=String(form.get("newPassword")??"");
+    if(newPassword!==String(form.get("confirmPassword")??"")){setPasswordError("Lösenorden matchar inte.");return;}
+    setPasswordBusy(true);
+    try {
+      const result=await authClient.changePassword({currentPassword,newPassword});
+      if(result.error)throw new Error(result.error.message||"Lösenordet kunde inte ändras.");
+      formElement.reset();setPasswordChanged(true);
+    } catch(error) { setPasswordError(error instanceof Error?error.message:"Lösenordet kunde inte ändras."); }
+    finally { setPasswordBusy(false); }
+  }
   return (
     <Modal title="Min spelarprofil" onClose={onClose}>
       <div className="profile-intro">
@@ -2120,6 +2157,17 @@ function ProfileModal({
           Spara profil <Check size={16} />
         </button>
       </form>
+      <details className="admin-stats">
+        <summary>Byt lösenord</summary>
+        <form className="auth-form" onSubmit={changePassword}>
+          <label>Nuvarande lösenord<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
+          <label>Nytt lösenord<input name="newPassword" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></label>
+          <label>Upprepa nytt lösenord<input name="confirmPassword" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></label>
+          {passwordError&&<p className="form-error" role="alert">{passwordError}</p>}
+          {passwordChanged&&<p className="form-note" role="status">Lösenordet är ändrat.</p>}
+          <button className="button dark full" disabled={passwordBusy}>{passwordBusy?"Sparar…":"Byt lösenord"}</button>
+        </form>
+      </details>
       {player && <label className="photo-upload">Profilbild<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={async(e)=>{const file=e.currentTarget.files?.[0];if(file) await onPhoto(player.id,file);e.currentTarget.value="";}}/></label>}
       {player?.photoUrl && <button className="auth-switch" disabled={busy} onClick={()=>void onPhoto(player.id,null)}>Ta bort profilbild</button>}
       {team?.admin && team.inviteCode && (
@@ -2200,7 +2248,7 @@ function MatchVoting({match,detail,team,busy,onAction}:{match:Match;detail:VoteD
     <p>{detail.closed?"Omröstningen är stängd.":detail.open?"Omröstningen är öppen. Du kan ändra din röst tills den stängs.":"Lagledaren öppnar omröstningen när närvaron är registrerad."}</p>
     {detail.closed&&detail.winnerId&&<div className="motm-result"><Trophy size={17}/><strong>Man of the Match: {detail.players.find((p)=>p.playerId===detail.winnerId)?.name}</strong></div>}
     {detail.players.length===0?<div className="form-note">När spelare har markerats som deltagare kan omröstningen öppnas.</div>:<div className="rating-results">{orderedPlayers.map((p)=>{const r=detail.ratings.find((x)=>x.playerId===p.playerId),isWinner=detail.closed&&detail.winnerId===p.playerId;return <div key={p.playerId} className={isWinner?"motm-winner-row":""}><span>{p.name}{isWinner?" 🏆":""}</span><span>{r?<><StarRating value={r.average} size={13}/> {Math.max(3,Number(r.average)).toFixed(1)}</>:"–"}</span></div>})}</div>}
-    {detail.open&&detail.eligible&&<form className="vote-form" onSubmit={async(e)=>{e.preventDefault();await onAction({type:"vote",matchId:match.id,motmPlayerId:motm||null,ratings:Object.entries(stars).filter(([,v])=>v).map(([playerId,v])=>({playerId,stars:Number(v)}))});}}><h4>Dina stjärnor</h4>{detail.players.filter((p)=>!p.self).map((p)=><fieldset key={p.playerId}><legend>{p.name}</legend><div className="star-choices" role="radiogroup" aria-label={`Betyg till ${p.name}`}>{[1,2,3,4,5].map((n)=><label key={n} className={Number(stars[p.playerId]??3)>=n?"is-filled":""}><input type="radio" name={`stars-${p.playerId}`} value={n} aria-label={`${n} stjärnor till ${p.name}`} checked={stars[p.playerId]===String(n)} onChange={()=>setStars({...stars,[p.playerId]:String(n)})}/><span aria-hidden="true"><Star size={24} fill={Number(stars[p.playerId]??3)>=n?"currentColor":"none"}/></span></label>)}</div><label className="motm-choice"><input type="radio" name="motm" checked={motm===p.playerId} onChange={()=>setMotm(p.playerId)}/> Man of the Match</label></fieldset>)}<label className="motm-choice"><input type="radio" name="motm" checked={!motm} onChange={()=>setMotm("")}/> Avstå från MOTM</label>{detail.players.some((p)=>p.self)&&<p className="form-note">Du kan inte rösta på dig själv.</p>}<button className="button dark" disabled={busy}>Spara min röst <Check size={16}/></button></form>}
+    {detail.open&&detail.eligible&&<form className="vote-form" onSubmit={async(e)=>{e.preventDefault();await onAction({type:"vote",matchId:match.id,motmPlayerId:motm||null,ratings:Object.entries(stars).filter(([,v])=>v).map(([playerId,v])=>({playerId,stars:Number(v)}))});}}><h4>Dina stjärnor</h4>{detail.players.filter((p)=>!p.self).map((p)=>{const selected=Number(stars[p.playerId]??3);return <fieldset key={p.playerId}><legend>{p.name}</legend><div className="star-choices" role="radiogroup" aria-label={`Betyg till ${p.name}`}>{[1,1.5,2,2.5,3,3.5,4,4.5,5].map((rating)=>{const label=rating.toLocaleString("sv-SE",{maximumFractionDigits:1});return <label key={rating}><input type="radio" name={`stars-${p.playerId}`} value={rating} aria-label={`${label} stjärnor till ${p.name}`} checked={selected===rating} onChange={()=>setStars({...stars,[p.playerId]:String(rating)})}/><span>{label}</span></label>;})}</div><div className="star-choice-preview"><StarRating value={selected} size={17} minimum={1}/><span>{selected.toLocaleString("sv-SE",{minimumFractionDigits:selected%1?1:0,maximumFractionDigits:1})} av 5</span></div><label className="motm-choice"><input type="radio" name="motm" checked={motm===p.playerId} onChange={()=>setMotm(p.playerId)}/> Man of the Match</label></fieldset>})}<label className="motm-choice"><input type="radio" name="motm" checked={!motm} onChange={()=>setMotm("")}/> Avstå från MOTM</label>{detail.players.some((p)=>p.self)&&<p className="form-note">Du kan inte rösta på dig själv.</p>}<button className="button dark" disabled={busy}>Spara min röst <Check size={16}/></button></form>}
     {detail.open&&!detail.eligible&&<div className="form-note">Du får rösta om lagledaren markerat dig som spelare eller åskådare.</div>}
     {team?.leader&&<div className="vote-admin-actions">{!detail.open&&!detail.closed&&<button className="button dark" disabled={busy||!detail.players.length} onClick={()=>void onAction({type:"open",matchId:match.id})}>Öppna omröstning</button>}{detail.closed&&<><button className="button dark" disabled={busy||!detail.players.length} onClick={()=>void onAction({type:"open",matchId:match.id})}>Öppna omröstningen igen</button><button className="button danger" disabled={busy} onClick={()=>{if(window.confirm("Ta bort omröstningen och alla dess röster? Matchen ligger kvar."))void onAction({type:"delete",matchId:match.id});}}>Ta bort omröstning</button></>}{detail.open&&<button className="button subtle" disabled={busy} onClick={()=>void onAction({type:"close",matchId:match.id})}>Stäng omröstning</button>}</div>}
   </section>;
