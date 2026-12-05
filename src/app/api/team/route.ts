@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { hashPassword } from "better-auth/crypto";
 import { auth, isAdmin, isTeamAdmin, isTeamLeader, appOrigins } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { readLeague } from "@/lib/league-store";
@@ -13,6 +14,7 @@ const profile = z.object({ type: z.literal("profile"), number: z.number().int().
 const lineup = z.object({ type: z.literal("lineup"), matchId: z.number().int().positive(), slots: z.array(z.string().nullable()).length(5), formation: z.enum(["1-2-1", "2-2"]).default("1-2-1") });
 const teamLeader = z.object({ type: z.literal("teamLeader"), playerId: z.string().min(1), enabled: z.boolean() });
 const teamAdmin = z.object({ type: z.literal("teamAdmin"), playerId: z.string().min(1), enabled: z.boolean() });
+const resetPlayerPassword = z.object({ type: z.literal("resetPlayerPassword"), playerId: z.string().min(1) });
 const rosterPlayer = z.object({ type: z.literal("rosterPlayer"), playerId: z.string().optional(), name: z.string().trim().min(1).max(80), number: z.number().int().min(1).max(99).nullable(), position: positions });
 const abilityIds = new Set(abilities.map((ability) => ability.id));
 const rosterGameProfile = z.object({ type: z.literal("rosterGameProfile"), playerId: z.string().min(1), speed: z.number().int().min(1).max(5), acceleration: z.number().int().min(1).max(5), size: z.number().int().min(1).max(5), tackling: z.number().int().min(1).max(5), abilityId: z.string().nullable().refine((id) => id === null || abilityIds.has(id)) });
@@ -20,7 +22,7 @@ const stats = z.object({ type: z.literal("stats"), matchId: z.number().int().pos
 const presence = z.object({ type: z.literal("presence"), matchId: z.number().int().positive(), players: z.array(z.object({ playerId: z.string().min(1), status: z.enum(["played", "spectator", "absent"]) })).max(100) });
 const friendlyMatch = z.object({ type: z.literal("friendlyMatch"), matchId: z.number().int().positive().optional(), opponent: z.string().trim().min(1).max(100), startsAt: z.string().datetime(), homeScore:z.number().int().min(0).max(100).nullable().optional(), awayScore:z.number().int().min(0).max(100).nullable().optional(), includeInStats:z.boolean().default(false) });
 const deleteFriendlyMatch = z.object({type:z.literal("deleteFriendlyMatch"),matchId:z.number().int().positive()});
-const schema = z.discriminatedUnion("type", [attendance, profile, lineup, teamLeader, teamAdmin, rosterPlayer, rosterGameProfile, stats, presence, friendlyMatch, deleteFriendlyMatch]);
+const schema = z.discriminatedUnion("type", [attendance, profile, lineup, teamLeader, teamAdmin, resetPlayerPassword, rosterPlayer, rosterGameProfile, stats, presence, friendlyMatch, deleteFriendlyMatch]);
 
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -36,7 +38,7 @@ export async function GET(request: Request) {
     db.query("SELECT id,opponent,starts_at AS \"startsAt\",home_score AS \"homeScore\",away_score AS \"awayScore\",include_in_stats AS \"includeInStats\" FROM friendly_match ORDER BY starts_at DESC"),
     db.query('SELECT match_id AS "matchId",player_id AS "playerId",status FROM match_presence'),
     db.query('SELECT match_id AS "matchId",closed_at IS NULL AS open,closed_at IS NOT NULL AS closed FROM match_ballot'),
-    db.query(`SELECT mr.match_id AS "matchId",mr.player_id AS "playerId",ARRAY_AGG(mr.stars)::int[] AS stars FROM match_rating mr JOIN match_presence target ON target.match_id=mr.match_id AND target.player_id=mr.player_id AND target.status='played' JOIN match_vote v ON v.match_id=mr.match_id AND v.voter_user_id=mr.voter_user_id JOIN match_ballot b ON b.match_id=mr.match_id AND b.closed_at IS NOT NULL JOIN roster voter ON voter.user_id=v.voter_user_id JOIN match_presence vp ON vp.match_id=v.match_id AND vp.player_id=voter.id AND vp.status IN ('played','spectator') GROUP BY mr.match_id,mr.player_id`),
+    db.query(`SELECT mr.match_id AS "matchId",mr.player_id AS "playerId",ARRAY_AGG(mr.stars)::double precision[] AS stars FROM match_rating mr JOIN match_presence target ON target.match_id=mr.match_id AND target.player_id=mr.player_id AND target.status='played' JOIN match_vote v ON v.match_id=mr.match_id AND v.voter_user_id=mr.voter_user_id JOIN match_ballot b ON b.match_id=mr.match_id AND b.closed_at IS NOT NULL JOIN roster voter ON voter.user_id=v.voter_user_id JOIN match_presence vp ON vp.match_id=v.match_id AND vp.player_id=voter.id AND vp.status IN ('played','spectator') GROUP BY mr.match_id,mr.player_id`),
     db.query(`SELECT v.match_id AS "matchId",v.motm_player_id AS "playerId",COUNT(*)::int AS count,BOOL_AND(b.closed_at IS NOT NULL) AS closed,MAX(b.motm_winner_id) AS "winnerId" FROM match_vote v JOIN match_ballot b ON b.match_id=v.match_id JOIN roster voter ON voter.user_id=v.voter_user_id JOIN match_presence vp ON vp.match_id=v.match_id AND vp.player_id=voter.id AND vp.status IN ('played','spectator') JOIN match_presence target ON target.match_id=v.match_id AND target.player_id=v.motm_player_id AND target.status='played' WHERE v.motm_player_id IS NOT NULL GROUP BY v.match_id,v.motm_player_id`),
     db.query("SELECT id FROM roster WHERE user_id=$1", [session.user.id]),
     db.query('SELECT match_id AS "matchId",player_id AS "playerId",goals,assists,played FROM player_stats'),
@@ -81,6 +83,26 @@ export async function POST(request: Request) {
   const data=parsed.data;
   const admin=await isTeamAdmin(session.user.id,session.user.email);
   const leader=await isTeamLeader(session.user.id,session.user.email);
+  if (data.type === "resetPlayerPassword") {
+    if (!admin) return Response.json({error:"Bara administratörer kan återställa lösenord."},{status:403});
+    const client=await db.connect();
+    const temporaryPassword=randomBytes(24).toString("base64url");
+    try {
+      await client.query("BEGIN");
+      const player=await client.query('SELECT r.user_id FROM roster r WHERE r.id=$1 FOR UPDATE',[data.playerId]);
+      const userId=player.rows[0]?.user_id as string|undefined;
+      if (!userId) { await client.query("ROLLBACK"); return Response.json({error:"Spelaren har inget konto att återställa."},{status:409}); }
+      const passwordHash=await hashPassword(temporaryPassword);
+      const updated=await client.query("UPDATE account SET password=$1,updated_at=now() WHERE user_id=$2 AND provider_id='credential' AND account_id=$2",[passwordHash,userId]);
+      if (!updated.rowCount) { await client.query("ROLLBACK"); return Response.json({error:"Kontot saknar ett lösenord som kan återställas."},{status:409}); }
+      await client.query("DELETE FROM session WHERE user_id=$1",[userId]);
+      await client.query("COMMIT");
+      return Response.json({ok:true,temporaryPassword},{headers:{"Cache-Control":"private, no-store"}});
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally { client.release(); }
+  }
   if (data.type === "profile") {
     const player=await db.query("SELECT id FROM roster WHERE user_id=$1",[session.user.id]);
     if (!player.rowCount) return Response.json({error:"Kontot är inte kopplat till en spelarprofil."},{status:404});
