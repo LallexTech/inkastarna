@@ -276,7 +276,7 @@ export default function FootballArena({ playerId, players }: { playerId: string 
           point.x += (player.x - point.x) * 0.28;
           point.y += (player.y - point.y) * 0.28;
           displayed.set(player.id, point);
-          const radius = 12 + player.gameProfile.size * 2;
+          const radius = 19 * (1 + (player.gameProfile.size - 3) * 0.2);
           const long = player.abilityState === "lang-som-fan" && (player.abilityUntil ?? 0) > Date.now();
           const wide = player.abilityState === "kaggen" && (player.abilityUntil ?? 0) > Date.now();
           const shapeX = long ? 2 : wide ? 2 : 1;

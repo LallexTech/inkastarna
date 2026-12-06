@@ -316,7 +316,7 @@ export class GameRoom {
     for (const player of players) {
       if (!player.tackleRequested) continue;
       player.tackleRequested = false;
-      const muslimCrash = player.afterEffectId === "muslimen" && now >= (player.abilityStart || 0) + 7000 && now < player.afterEffectUntil;
+      const muslimCrash = player.afterEffectId === "muslimen" && now >= (player.abilityUntil || 0) && now < player.afterEffectUntil;
       if (now < player.retreatUntil && !isOnOwnHalf(player) || isPanting(player, now) || muslimCrash) { player.shotRequestedUntil = 0; player.heelRequestedUntil = 0; continue; }
       const stats = bodyStats(player, now);
       if (now < (player.tackleCooldownUntil || 0) || now < (player.stunnedUntil || 0)) continue;
@@ -338,7 +338,7 @@ export class GameRoom {
       const retreating = now < (player.retreatUntil || 0) && !isOnOwnHalf(player);
       player.retreating = retreating;
       if (!retreating && player.retreatUntil && now >= player.retreatUntil) player.retreatUntil = 0;
-      const crashed = player.afterEffectId === "muslimen" && now >= (player.abilityStart || 0) + 7000 && now < (player.afterEffectUntil || 0);
+      const crashed = player.afterEffectId === "muslimen" && now >= (player.abilityUntil || 0) && now < (player.afterEffectUntil || 0);
       const stunned = now < (player.stunnedUntil || 0) || retreating || isPanting(player, now) || crashed;
       if (retreating || isPanting(player, now) || crashed) { player.shotRequestedUntil = 0; player.heelRequestedUntil = 0; player.tackleRequested = false; }
       player.panting = isPanting(player, now);
@@ -349,7 +349,7 @@ export class GameRoom {
       const speedMultiplier = abilitySpeedMultiplier(player, now, players, this.game.ball);
       const sprintMultiplier = now < player.chargeUntil ? 1.5 : 1;
       const confusionMultiplier = now < player.slowedUntil ? 0.62 : 1;
-      const hangoverMultiplier = player.afterEffectId === "rom-och-cola" && now >= (player.abilityStart || 0) + 7000 && now < player.afterEffectUntil ? -1 : 1;
+      const hangoverMultiplier = player.afterEffectId === "rom-och-cola" && now >= (player.abilityUntil || 0) && now < player.afterEffectUntil ? -1 : 1;
       let inputX = player.input.x * hangoverMultiplier;
       let inputY = player.input.y * hangoverMultiplier;
       if (retreating) { inputX = player.team === 0 ? -1 : 1; inputY = player.input.y; }
@@ -479,7 +479,7 @@ export class GameRoom {
           ball.vx += impulse * nx;
           ball.vy += impulse * ny;
         }
-        const actionLocked = player.retreating || isPanting(player, now) || player.afterEffectId === "muslimen" && now >= (player.abilityStart || 0) + 7000 && now < player.afterEffectUntil;
+        const actionLocked = player.retreating || isPanting(player, now) || player.afterEffectId === "muslimen" && now >= (player.abilityUntil || 0) && now < player.afterEffectUntil;
         const shooting = !actionLocked && (player.shotRequestedUntil || 0) >= now;
         const heeling = !actionLocked && (player.heelRequestedUntil || 0) >= now;
         if ((heeling || shooting) && !(player.retreating && now < player.retreatUntil)) {
@@ -587,7 +587,7 @@ export class GameRoom {
         const { id, characterId, name, avatarUrl, team, x, y, stunnedUntil, tackleCooldownUntil, tackleSlideUntil, tackleDirX, tackleDirY, chargeUntil, chargeReadyAt, slowedUntil } = player;
         const now = Date.now();
         return { id, characterId: characterId || id, name, avatarUrl, team, gameProfile: sanitizeProfile(player.gameProfile), x, y, facingX: player.facingX || 0, facingY: player.facingY || 0,
-          knocked: (stunnedUntil || 0) > now || player.afterEffectId === "muslimen" && now >= (player.abilityStart || 0) + 7000 && now < (player.afterEffectUntil || 0),
+          knocked: (stunnedUntil || 0) > now || player.afterEffectId === "muslimen" && now >= (player.abilityUntil || 0) && now < (player.afterEffectUntil || 0),
           sliding: (tackleSlideUntil || 0) > now, slideX: tackleDirX || 0, slideY: tackleDirY || 0, tackleReadyAt: tackleCooldownUntil || 0,
           charged: (chargeUntil || 0) > now, chargeUntil: chargeUntil || 0, chargeReadyAt: chargeReadyAt || 0, confused: (slowedUntil || 0) > now,
           abilityReadyAt: player.abilityReadyAt || 0, abilityUntil: player.abilityUntil || 0, abilityState: player.abilityState || null,
@@ -781,7 +781,6 @@ function isValidProfile(profile) {
 }
 function bodyStats(player, now = Date.now()) {
   const profile = sanitizeProfile(player.gameProfile);
-  const weight = 1 + (profile.size - 3) * 0.12;
   const tackle = 1 + (profile.tackling - 3) * 0.16;
   let tackleMultiplier = tackle + (profile.size - 3) * 0.06;
   let tackleSpeedMultiplier = 1;
@@ -791,7 +790,7 @@ function bodyStats(player, now = Date.now()) {
   if (activeSuper(player, "kaggen", now)) { tackleMultiplier *= 1.7; tackleSpeedMultiplier = 1.15; }
   if (activeSuper(player, "vanster-langside-runkare", now) && inLeftLane(player)) { tackleMultiplier *= 1.8; tackleSpeedMultiplier = 1.2; }
   return {
-    radius: clamp(19 * weight, 13, 25),
+    radius: clamp(19 * (1 + (profile.size - 3) * 0.2), 11, 27),
     speed: clamp(220 * (1 + (profile.speed - 3) * 0.12) * (0.94 + profile.acceleration * 0.02) * (1 - (profile.size - 3) * 0.025), 150, 315),
     acceleration: 1 + (profile.acceleration - 3) * 0.18,
     tackleSpeed: clamp(420 * (0.895 + profile.tackling * 0.035) * tackleSpeedMultiplier, 300, 560),
@@ -826,7 +825,7 @@ function isOnOwnHalf(player) { return player.team === 0 ? player.x <= WIDTH / 2 
 function isPanting(player, now) {
   if (!activeSuper(player, "hoger-trafo", now)) return false;
   const elapsed = now - (player.abilityStart || now);
-  return elapsed >= 3000 && elapsed < 4000 || elapsed >= 7000 && elapsed < 8000;
+  return elapsed % 4000 >= 3000;
 }
 function supportRadius(player, nx, ny, now = Date.now()) {
   const base = bodyStats(player, now).radius;
@@ -846,27 +845,26 @@ function distance(one, two) { return two ? Math.hypot(one.x - two.x, one.y - two
 function activateAbility(game, player, now) {
   const id = player.gameProfile?.abilityId;
   if (!id || !ABILITY_IDS.has(id)) return;
-  const durations = { allahbakar: 4000, muslimen: 7000, storhetsvansinne: 6000, frigolit: 7000, "lang-som-fan": 6000, "rom-och-cola": 7000, "vanster-langside-runkare": 7000, "taljes-harigaste": 5000, stekare: 6000, kaggen: 6000, "alltid-varm": 8000, "alltid-tvaa": 7000, nyvaken: 7500, "hoger-trafo": 10000 };
+  const durations = { allahbakar: 8000, muslimen: 14000, storhetsvansinne: 12000, frigolit: 14000, "lang-som-fan": 12000, "rom-och-cola": 14000, "vanster-langside-runkare": 14000, "taljes-harigaste": 10000, stekare: 12000, kaggen: 12000, "alltid-varm": 16000, "alltid-tvaa": 14000, nyvaken: 15000, "hoger-trafo": 20000 };
   player.abilityStart = now;
   player.abilityUntil = now + durations[id];
   player.abilityReadyAt = now + SUPER_COOLDOWN_MS;
   player.abilityState = id;
   if (id === "allahbakar") for (const member of game.players) {
-    member.retreatUntil = now + 4000;
+    member.retreatUntil = player.abilityUntil;
     member.tackleSlideUntil = 0; member.tackleRequested = false; member.shotRequestedUntil = 0; member.heelRequestedUntil = 0;
     member.knockbackX = 0; member.knockbackY = 0;
   }
-  if (id === "muslimen") { player.afterEffectId = id; player.afterEffectUntil = now + 12000; }
-  if (id === "rom-och-cola") { player.afterEffectId = id; player.afterEffectUntil = now + 11000; }
-  if (id === "kaggen") { player.afterEffectId = id; player.afterEffectUntil = now + 10000; }
+  if (id === "muslimen") { player.afterEffectId = id; player.afterEffectUntil = player.abilityUntil + 5000; }
+  if (id === "rom-och-cola") { player.afterEffectId = id; player.afterEffectUntil = player.abilityUntil + 4000; }
+  if (id === "kaggen") { player.afterEffectId = id; player.afterEffectUntil = player.abilityUntil + 4000; }
   if (id === "nyvaken") { player.stunnedUntil = 0; player.slowedUntil = 0; }
   if (id === "alltid-tvaa") player.bonusTackleReady = true;
   if (id === "taljes-harigaste") player.stickyMembers = [];
 }
 function isAfterEffectActive(player, now) {
   if (!player.afterEffectId || now >= (player.afterEffectUntil || 0)) return false;
-  if (player.afterEffectId === "muslimen" || player.afterEffectId === "rom-och-cola") return now >= (player.abilityStart || 0) + 7000;
-  if (player.afterEffectId === "kaggen") return now >= (player.abilityUntil || 0);
+  if (player.afterEffectId === "muslimen" || player.afterEffectId === "rom-och-cola" || player.afterEffectId === "kaggen") return now >= (player.abilityUntil || 0);
   return false;
 }
 function tryStick(game, one, two, now) {
