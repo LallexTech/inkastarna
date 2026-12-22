@@ -1,6 +1,49 @@
 class_name FutsalAthlete
 extends CharacterBody3D
 
+const HERO_STYLES := {
+	"tony": ["parted", "#e4ad85", "#dfc58c"],
+	"joel": ["buzzed", "#87513b", "#241a17"],
+	"ahmet": ["bearded", "#bd855f", "#30211e"],
+	"alexander": ["parted", "#dbab86", "#513b29"],
+	"teddy": ["buns", "#e2b693", "#6b4a32"],
+	"chrille": ["bearded", "#e6b994", "#8d5838"],
+	"jesper": ["long", "#ddb18d", "#99723d"],
+	"hampus": ["buzzed", "#d6a17b", "#43342e"],
+	"henrik": ["parted", "#e6b28c", "#7e5031"],
+	"roger": ["buns", "#d5a180", "#553b32"],
+	"frigolito-blue": ["bearded", "#e2b491", "#8d5033"],
+	"frigolito-red": ["bearded", "#e2b491", "#8d5033"],
+}
+const HERO_DIMENSIONS := {
+	"tony": Vector2(1.10,1.10),
+	"joel": Vector2(1.00,1.00),
+	"ahmet": Vector2(1.19,1.02),
+	"alexander": Vector2(1.01,1.04),
+	"teddy": Vector2(1.04,0.98),
+	"chrille": Vector2(1.00,1.03),
+	"jesper": Vector2(0.96,1.03),
+	"hampus": Vector2(1.02,0.99),
+	"henrik": Vector2(1.02,1.06),
+	"roger": Vector2(1.12,0.97),
+	"frigolito-blue": Vector2(0.91,1.13),
+	"frigolito-red": Vector2(0.91,1.13),
+}
+const FACE_DIMENSIONS := {
+	"tony": Vector3(1.02,1.02,1.00),
+	"joel": Vector3(0.94,1.05,1.03),
+	"ahmet": Vector3(1.10,0.96,1.06),
+	"alexander": Vector3(0.98,1.03,0.97),
+	"teddy": Vector3(1.06,0.97,1.02),
+	"chrille": Vector3(1.02,1.00,1.04),
+	"jesper": Vector3(0.95,1.04,0.98),
+	"hampus": Vector3(1.04,0.98,1.02),
+	"henrik": Vector3(0.96,1.03,1.01),
+	"roger": Vector3(1.08,0.98,1.04),
+	"frigolito-blue": Vector3(0.94,1.04,1.00),
+	"frigolito-red": Vector3(0.94,1.04,1.00),
+}
+
 var display_name: String = ""
 var slot: int = 0
 var team: int = 0
@@ -25,12 +68,16 @@ var impulse: Vector3 = Vector3.ZERO
 var action_remaining: float = 0.0
 var combo: int = 0
 var combo_time: float = 0.0
+var dodge_window: float = 0.0
+var guard_time: float = 0.0
 var visual: Node3D
 var animation: AnimationPlayer
 var current_animation: String = ""
 var selected_ring: MeshInstance3D
 var label: Label3D
 var model_id: String = ""
+var render_model: String = ""
+var body_dimensions := Vector2.ONE
 
 func configure(id: String, title: String, side: int, index: int, start: Vector3, goalkeeper: bool = false) -> void:
 	model_id = id
@@ -67,23 +114,70 @@ func _ready() -> void:
 	selected_ring.visible = false
 	label = Label3D.new()
 	label.text = display_name
-	label.font_size = 34
-	label.pixel_size = 0.008
+	label.font_size = 28
+	label.pixel_size = 0.0045
+	label.visibility_range_begin = 2.2
+	label.visibility_range_end = 16
 	label.outline_size = 7
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position.y = 2.22
+	label.position.y = 2.43 * body_dimensions.y
 	label.modulate = Color("#d4e9ff") if team == 0 else Color("#ffb9aa")
 	add_child(label)
 	facing = Vector3.RIGHT if team == 0 else Vector3.LEFT
+	visual.rotation.y = atan2(facing.x,facing.z)
 	play_clip("idle")
 
 func load_model(id: String) -> void:
+	if render_model == id and visual != null:
+		return
+	render_model = id
+	var previous_rotation := visual.rotation.y if visual != null else 0.0
 	if visual != null:
 		remove_child(visual)
 		visual.queue_free()
-	var packed := load("res://assets/players/%s.glb" % id) as PackedScene
+	var style: Array = HERO_STYLES.get(id, HERO_STYLES["alexander"])
+	var packed := load("res://assets/heroes/%s.glb" % style[0]) as PackedScene
 	visual = packed.instantiate() as Node3D
 	add_child(visual)
+	visual.rotation.y = previous_rotation
+	body_dimensions = HERO_DIMENSIONS.get(id,Vector2.ONE)
+	visual.scale = Vector3(body_dimensions.x,body_dimensions.y,body_dimensions.x)
+	if label != null: label.position.y = 2.43 * body_dimensions.y
+	var skeletons := visual.find_children("*","Skeleton3D",true,false)
+	if not skeletons.is_empty():
+		var skeleton := skeletons[0] as Skeleton3D
+		var head := skeleton.find_bone("Head")
+		if head >= 0: skeleton.set_bone_pose_scale(head,FACE_DIMENSIONS.get(id,Vector3.ONE))
+	var colors := {
+		"Skin": Color(style[1]),
+		"FaceSkin": Color(style[1]),
+		"Blush": Color(style[1]).lerp(Color("#b44c41"),0.38),
+		"Hair": Color(style[2]),
+		"HairLight": Color(style[2]).lerp(Color("#f4cd91"),0.19),
+		"Kit": Color("#182e54") if team == 0 else Color("#642b36"),
+		"KitPanel": Color("#306fbc") if team == 0 else Color("#c74d40"),
+		"KitTrim": Color("#ffd56b"),
+		"Shorts": Color("#153359") if team == 0 else Color("#652830"),
+		"Socks": Color("#233954") if team == 0 else Color("#63303a"),
+		"Boot": Color("#316c9f") if team == 0 else Color("#b83d33"),
+		"Sole": Color("#e4bc68"),
+	}
+	var soft_faces := ["FaceSkin","Blush","Lid","EyeWhite","Iris","Pupil","Mouth","Hair","HairLight","Brow"]
+	var overrides: Dictionary = {}
+	for part: Node in visual.find_children("*", "MeshInstance3D", true, false):
+		var mesh_part := part as MeshInstance3D
+		for surface in range(mesh_part.mesh.get_surface_count()):
+			var material := mesh_part.get_active_material(surface) as StandardMaterial3D
+			if material == null:
+				continue
+			var material_name := material.resource_name
+			if colors.has(material_name) or material_name in soft_faces:
+				if not overrides.has(material_name):
+					var tinted := material.duplicate() as StandardMaterial3D
+					if colors.has(material_name): tinted.albedo_color = colors[material_name]
+					if material_name in soft_faces: tinted.disable_receive_shadows = true
+					overrides[material_name] = tinted
+				mesh_part.set_surface_override_material(surface, overrides[material_name])
 	animation = visual.find_child("AnimationPlayer",true,false) as AnimationPlayer
 	current_animation = ""
 	if animation != null:
@@ -134,6 +228,8 @@ func action(clip: String, duration: float) -> void:
 	action_remaining = duration
 	current_animation = ""
 	play_clip(clip)
+	if animation != null and animation.has_animation(clip):
+		animation.speed_scale = animation.get_animation(clip).length / duration
 
 func dodge(direction: Vector3) -> void:
 	if cooldown > 0 or stamina < 12:
@@ -141,7 +237,8 @@ func dodge(direction: Vector3) -> void:
 	stamina -= 12
 	impulse += (direction if direction.length_squared() > 0.04 else -facing) * 8.0
 	cooldown = 0.38
-	action("hit",0.24)
+	dodge_window = 0.22
+	action("dodge",0.24)
 
 func activate_boost() -> bool:
 	if ability_cooldown > 0:
@@ -161,9 +258,12 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 	stunned = maxf(0,stunned-delta)
 	action_remaining = maxf(0,action_remaining-delta)
 	combo_time = maxf(0,combo_time-delta)
+	dodge_window = maxf(0,dodge_window-delta)
 	if combo_time <= 0:
 		combo = 0
+	var was_blocking := blocking
 	blocking = guard and stunned <= 0
+	guard_time = guard_time+delta if blocking and was_blocking else 0
 	var intent := direction.limit_length(1.0)
 	if aftereffect > 0 and ability_id == "rom-och-cola": intent = -intent
 	var running := sprint and stamina > 1 and intent.length_squared() > 0.05
@@ -172,7 +272,8 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 	if running: pace *= 1.47
 	if boost > 0: pace *= 1.40 if ability_id == "rom-och-cola" else 1.25
 	if aftereffect > 0 and ability_id == "kaggen": pace *= 0.60
-	if ability_id == "kaggen": visual.scale.x = 1.16 if boost > 0 else 1.0
+	if ability_id == "kaggen":
+		visual.scale.x = body_dimensions.x * (1.16 if boost > 0 else 1.0)
 	if blocking: pace *= 0.5
 	if action_remaining > 0: pace *= 0.55
 	if stunned > 0: pace = 0

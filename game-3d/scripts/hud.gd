@@ -18,6 +18,9 @@ var away_excluded: int = 0
 var special: float = 0
 var profile_status: String = "OFFLINE ROSTER"
 var low_quality: bool = false
+var camera_name: String = "FOLLOW"
+var camera_drag: float = 0.0
+var orbit_id: int = -1
 var touch_move: Vector2 = Vector2.ZERO
 var touch_seen: bool = false
 var stick_id: int = -1
@@ -81,21 +84,28 @@ func _input(event: InputEvent) -> void:
 				stick_center = touch.position
 				touch_move = Vector2.ZERO
 			else:
+				var used: bool = false
 				for button: Dictionary in button_specs():
 					if touch.position.distance_to(button["at"]) < float(button["r"])+9:
 						var id: String = button["id"]
 						held[touch.index] = id
 						pending[id] = true
+						used = true
 						break
+				if not used and touch.position.x > size.x*0.35 and touch.position.y < size.y*0.60:
+					orbit_id = touch.index
 		else:
 			if touch.index == stick_id:
 				stick_id = -1
 				touch_move = Vector2.ZERO
 			held.erase(touch.index)
+			if orbit_id == touch.index: orbit_id = -1
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == stick_id:
 			touch_move = ((drag.position-stick_center)/65.0).limit_length(1.0)
+		elif drag.index == orbit_id:
+			camera_drag += drag.relative.x * 0.006
 
 func pressed(action: String) -> bool:
 	var tap: bool = pending.has(action)
@@ -161,6 +171,6 @@ func _draw() -> void:
 			text_at(spec["label"],at+Vector2(-rad,5),rad*2,15,DARK if id in ["shoot","heavy"] else LIGHT)
 	else:
 		panel(Rect2(cx-410,size.y-52,820,34),Color(0.055,0.10,0.16,0.90))
-		var help: String = "WASD Move   •   J Punch   K Kick   L Block   E Dodge" if duel else "WASD Move   •   SPACE Shoot   F Pass   Shift Sprint   J/K Fight   TAB Switch   Q Super"
+		var help: String = "WASD Move   •   J Combo   K Kick   L Block   E Dodge   V Camera" if duel else "WASD Move   •   SPACE Shoot   F Pass   J/K Fight   TAB Switch   V Camera   C Watch"
 		text_at(help,Vector2(cx-405,size.y-29),810,15)
-		text_at("R Restart · G Quality",Vector2(15,size.y-15),210,12,Color("#9eb2c7"),HORIZONTAL_ALIGNMENT_LEFT)
+		text_at(camera_name+" · R Restart · G Quality",Vector2(15,size.y-15),240,12,Color("#9eb2c7"),HORIZONTAL_ALIGNMENT_LEFT)

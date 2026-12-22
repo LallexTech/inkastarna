@@ -1,4 +1,5 @@
 import abilities from "../../shared/arena-abilities.json";
+import { createMatch, hydrateMatch, joinMatch, leaveMatch, acceptInput, stepMatch, snapshot } from "./fight-club-simulation.js";
 
 const ROOM_CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 const WIDTH = 1000;
@@ -16,6 +17,19 @@ const DEFAULT_PROFILE = Object.freeze({ speed: 3, acceleration: 3, size: 3, tack
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const fight = url.pathname.match(/^\/fight-club\/room\/([A-HJ-NP-Z2-9]{6})\/ws$/);
+    if (fight) {
+      if (request.method !== "GET" || !originAllowed(request.headers.get("Origin"), env.APP_ORIGINS))
+        return new Response("Forbidden", { status: 403 });
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+        return new Response("WebSocket required", { status: 426 });
+      const ticket = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",")
+        .map(p => p.trim()).find(p => p.startsWith("fight-ticket."))?.slice("fight-ticket.".length);
+      const identity = await verifyTicket(ticket, env.FIGHT_CLUB_TICKET_SECRET || env.GAME_TICKET_SECRET);
+      if (!identity || identity.game !== "fight-club" || identity.roomId !== fight[1])
+        return new Response("Invalid or expired ticket", { status: 401 });
+      return env.FIGHT_CLUB_ROOMS.get(env.FIGHT_CLUB_ROOMS.idFromName(fight[1])).fetch(request);
+    }
     if (url.pathname === "/rooms" && request.method === "GET") {
       const origin = request.headers.get("Origin");
       if (!originAllowed(origin, env.APP_ORIGINS)) return new Response("Forbidden", { status: 403 });
@@ -36,12 +50,95 @@ export default {
     const protocol = request.headers.get("Sec-WebSocket-Protocol") || "";
     const ticket = protocol.split(",").map((part) => part.trim()).find((part) => part.startsWith("game-ticket."))?.slice("game-ticket.".length);
     const identity = await verifyTicket(ticket, env.GAME_TICKET_SECRET);
-    if (!identity || identity.roomId !== match[1]) return new Response("Invalid or expired ticket", { status: 401 });
+    if (!identity || identity.game || identity.roomId !== match[1]) return new Response("Invalid or expired ticket", { status: 401 });
 
     const id = env.GAME_ROOMS.idFromName(match[1]);
     return env.GAME_ROOMS.get(id).fetch(request);
   },
 };
+
+export class FightClubRoom {
+  constructor(state, env) {
+    this.state=state;this.env=env;this.game=createMatch();this.timer=null;this.last=0;this.saved=0;
+    this.ready=state.blockConcurrencyWhile(async()=>{
+      this.game=hydrateMatch(await state.storage.get("fight")||createMatch());
+      const live=new Set(state.getWebSockets().map(s=>s.deserializeAttachment()?.playerId));
+      for(const p of this.game.players)if(p.owner&&!live.has(p.owner))leaveMatch(this.game,p.owner);
+    });
+  }
+  async fetch(request) {
+    await this.ready;
+    const protocols=(request.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(p=>p.trim());
+    const ticket=protocols.find(p=>p.startsWith("fight-ticket."))?.slice("fight-ticket.".length);
+    const identity=await verifyTicket(ticket,this.env.FIGHT_CLUB_TICKET_SECRET || this.env.GAME_TICKET_SECRET);
+    const room=new URL(request.url).pathname.match(/^\/fight-club\/room\/([A-HJ-NP-Z2-9]{6})\/ws$/)?.[1];
+    if(!identity||identity.game!=="fight-club"||identity.roomId!==room)
+      return new Response("Invalid ticket",{status:401});
+    const slot=joinMatch(this.game,identity);
+    if(slot<0)return new Response("Rummet är fullt.",{status:409});
+    for(const old of this.state.getWebSockets()){
+      if(old.deserializeAttachment()?.playerId===identity.playerId)old.close(4001,"Reconnected");
+    }
+    const pair=new WebSocketPair(),[client,server]=Object.values(pair);
+    this.state.acceptWebSocket(server);
+    server.serializeAttachment({playerId:identity.playerId,window:Date.now(),count:0});
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.put("fight",this.game);
+    this.start();this.broadcast();
+    return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"inkastarna.fight.v1"}});
+  }
+  start() {
+    if(this.timer)return;
+    this.last=Date.now();
+    this.timer=setInterval(()=>{
+      const now=Date.now();
+      const steps=Math.min(3,Math.max(1,Math.floor((now-this.last)/50)));
+      this.last=now;
+      for(let i=0;i<steps;i++)stepMatch(this.game,.05);
+      this.broadcast();
+      if(now-this.saved>5000){
+        this.saved=now;this.state.storage.put("fight",this.game).catch(()=>{});
+      }
+    },50);
+  }
+  broadcast() {
+    for(const socket of this.state.getWebSockets()){
+      if(socket.readyState!==1)continue;
+      const id=socket.deserializeAttachment()?.playerId;
+      const slot=this.game.players.find(p=>p.owner===id)?.slot;
+      if(slot===undefined)continue;
+      try{socket.send(JSON.stringify(snapshot(this.game,slot)));}catch{}
+    }
+  }
+  async webSocketMessage(socket,message) {
+    await this.ready;
+    if(typeof message!=="string"||message.length>512)return;
+    const a=socket.deserializeAttachment();if(!a)return;
+    const now=Date.now();
+    if(now-a.window>=1000){a.window=now;a.count=0;}
+    if(++a.count>40){socket.close(1008,"Rate limit");return;}
+    socket.serializeAttachment(a);
+    try{acceptInput(this.game,a.playerId,JSON.parse(message));}catch{}
+    this.start();
+  }
+  async disconnect(socket) {
+    await this.ready;
+    const id=socket.deserializeAttachment()?.playerId;
+    const live=this.state.getWebSockets().filter(s=>s!==socket&&s.readyState===1);
+    if(id&&!live.some(s=>s.deserializeAttachment()?.playerId===id))leaveMatch(this.game,id);
+    if(live.length){this.broadcast();return;}
+    if(this.timer){clearInterval(this.timer);this.timer=null;}
+    await this.state.storage.put("fight",this.game);
+    await this.state.storage.setAlarm(Date.now()+15*60*1000);
+  }
+  async webSocketClose(socket){await this.disconnect(socket);}
+  async webSocketError(socket){try{socket.close(1011,"Connection error");}catch{} await this.disconnect(socket);}
+  async alarm(){
+    if(this.state.getWebSockets().some(s=>s.readyState===1))return;
+    if(this.timer){clearInterval(this.timer);this.timer=null;}
+    this.game=createMatch();await this.state.storage.deleteAll();
+  }
+}
 
 export class GameRoom {
   constructor(state, env) {

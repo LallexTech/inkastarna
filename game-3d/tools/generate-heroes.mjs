@@ -1,0 +1,153 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NodeIO } from '@gltf-transform/core';
+import { readClip, clipNames, identity, inverse, multiply, normalize } from './retarget-animations.mjs';
+import { prepareSculptedBody, addCartoonDetails } from './hero-geometry.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const source = path.join(here, 'hero-source');
+const destination = path.join(here, '../assets/heroes');
+const io = new NodeIO();
+const variants = ['parted', 'buzzed', 'bearded', 'long', 'buns'];
+
+async function readSource() {
+  const json = JSON.parse(fs.readFileSync(path.join(source, 'Superhero_Male_FullBody.gltf'), 'utf8'));
+  const resources = {};
+  for (const buffer of json.buffers) resources[buffer.uri] = new Uint8Array(fs.readFileSync(path.join(source, buffer.uri)));
+  delete json.images;
+  delete json.textures;
+  delete json.samplers;
+  json.materials = json.materials.map(m => ({ name: m.name }));
+  for (const mesh of json.meshes) for (const primitive of mesh.primitives) {
+    for (const key of Object.keys(primitive.attributes)) {
+      if (key.startsWith('COLOR_') || /^TEXCOORD_[1-9]/.test(key)) delete primitive.attributes[key];
+    }
+  }
+  return io.readJSON({ json, resources });
+}
+const rgba = hex => [...hex.matchAll(/[0-9a-f]{2}/gi)].map(([s]) => {
+  const c = parseInt(s, 16) / 255;
+  return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+}).concat(1);
+function rotationBetween(a, b) {
+  const normalizeVector = v => { const length=Math.hypot(...v); return v.map(x=>x/length); };
+  const [x,y,z]=normalizeVector(a), [u,v,w]=normalizeVector(b);
+  return normalize([y*w-z*v,z*u-x*w,x*v-y*u,1+x*u+y*v+z*w]);
+}
+function guardIdle(joints, tracks, count) {
+  const byName=new Map(joints.map(n=>[n.getName(),n]));
+  const difference=(a,b)=>a.map((v,i)=>v-b[i]);
+  function localAt(node,frame) {
+    const data=tracks.get(node);
+    return data ? Array.from(data.subarray(frame*4,frame*4+4)) : node.getRotation();
+  }
+  function worldAt(node,frame) {
+    if(!node) return identity;
+    return multiply(worldAt(node.getParentNode(),frame),localAt(node,frame));
+  }
+  for(let frame=0;frame<count;frame++) for(const [side,s] of [['l',1],['r',-1]]) {
+    const wave=Math.sin(2*Math.PI*frame/(count-1));
+    for(const [name,child,direction] of [
+      ['upperarm_'+side,'lowerarm_'+side,[s*.10,-.22,.12]],
+      ['lowerarm_'+side,'hand_'+side,[-s*.02,.17+.012*wave,.19]],
+    ]) {
+      const node=byName.get(name), next=byName.get(child);
+      const restDirection=difference(next.getWorldTranslation(),node.getWorldTranslation());
+      const world=multiply(rotationBetween(restDirection,direction),node.getWorldRotation());
+      let q=normalize(multiply(inverse(worldAt(node.getParentNode(),frame)),world));
+      const track=tracks.get(node);
+      if(!track) throw new Error('Missing guard track '+name);
+      const previous=frame?Array.from(track.subarray((frame-1)*4,frame*4)):node.getRotation();
+      if(q.reduce((sum,v,i)=>sum+v*previous[i],0)<0) q=q.map(v=>-v);
+      track.set(q,frame*4);
+    }
+  }
+}
+function materials(doc) {
+  const texture = doc.createTexture('Skin detail').setMimeType('image/png')
+    .setImage(new Uint8Array(fs.readFileSync(path.join(source, 'skin-color.png'))));
+  const make = (name, color, roughness = .72) => doc.createMaterial(name)
+    .setBaseColorFactor(rgba(color)).setMetallicFactor(0).setRoughnessFactor(roughness);
+  return {
+    skin: make('Skin', '#e3ad83').setBaseColorTexture(texture),
+    face: make('FaceSkin', '#e3ad83'),
+    blush: make('Blush', '#c37b61'),
+    lid: make('Lid', '#754431'),
+    white: make('EyeWhite', '#fff0dc', .32),
+    iris: make('Iris', '#795037', .32),
+    pupil: make('Pupil', '#211515', .25),
+    mouth: make('Mouth', '#682a28'),
+    hair: make('Hair', '#36221b', .58).setDoubleSided(true),
+    hairLight: make('HairLight', '#604233', .58).setDoubleSided(true),
+    brow: make('Brow', '#4a3025', .7).setDoubleSided(true),
+    kit: make('Kit', '#17375e'),
+    panel: make('KitPanel', '#2765a5'),
+    trim: make('KitTrim', '#f4c760'),
+    shorts: make('Shorts', '#173651'),
+    socks: make('Socks', '#e8e4d7'),
+    boot: make('Boot', '#292e38', .48),
+    sole: make('Sole', '#e4bc68'),
+    wrap: make('Wrap', '#b94136'),
+    wrapTrim: make('WrapTrim', '#e26949'),
+  };
+}
+function addAnimations(doc) {
+  const root = doc.getRoot(), skin = root.listSkins()[0], buffer = root.listBuffers()[0];
+  const joints = skin.listJoints();
+  const accessor = (name, type, array) => doc.createAccessor(name).setType(type).setArray(array).setBuffer(buffer);
+  for (const [name, file] of Object.entries(clipNames)) {
+    const clip = readClip(file), duration = Math.max(.15, clip.duration);
+    const count = Math.max(2, Math.min(72, Math.ceil(duration * 24) + 1));
+    const times = new Float32Array(Array.from({ length: count }, (_, i) => duration * i / (count - 1)));
+    const input = accessor(name + ' time', 'SCALAR', times), animation = doc.createAnimation(name), tracks=new Map();
+    for (const node of joints) {
+      const index = clip.names.get(node.getName().toLowerCase());
+      // The sculpted fists and shoes are rigidly attached to the hand and foot.
+      if (index === undefined || node.getName() === 'root' ||
+          /leaf|^(index|middle|pinky|ring|thumb|ball)_/.test(node.getName())) continue;
+      const parentIndex = clip.parent.get(index);
+      const sourceParent = parentIndex === undefined ? identity : clip.restGlobal(parentIndex);
+      const sourceRest = clip.rest(index);
+      const targetParent = node.getParentNode()?.getWorldRotation() ?? identity;
+      const targetRest = node.getRotation(), values = new Float32Array(count * 4);
+      let previous = targetRest;
+      for (let i = 0; i < count; i++) {
+        const delta = multiply(clip.sample(index, times[i]), inverse(sourceRest));
+        const world = multiply(multiply(sourceParent, delta), inverse(sourceParent));
+        let q = normalize(multiply(multiply(multiply(inverse(targetParent), world), targetParent), targetRest));
+        if (q.reduce((s, v, k) => s + v * previous[k], 0) < 0) q = q.map(v => -v);
+        values.set(q, i * 4);
+        previous = q;
+      }
+      tracks.set(node,values);
+    }
+    if(name==='idle') guardIdle(joints,tracks,count);
+    for(const [node,values] of tracks) {
+      const output = accessor(name + ' ' + node.getName(), 'VEC4', values);
+      const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+      const channel = doc.createAnimationChannel().setTargetNode(node).setTargetPath('rotation').setSampler(sampler);
+      animation.addSampler(sampler).addChannel(channel);
+    }
+  }
+  const pelvis = joints.find(n => n.getName() === 'pelvis');
+  const parent = pelvis.getParentNode()?.getWorldRotation() ?? identity, rest = pelvis.getRotation();
+  const times = accessor('fall time', 'SCALAR', new Float32Array([0, .25, .6, .8]));
+  const rotations = [0, -.45, -1.45, -1.55].flatMap(a => {
+    const world = [Math.sin(a / 2), 0, 0, Math.cos(a / 2)];
+    return normalize(multiply(multiply(multiply(inverse(parent), world), parent), rest));
+  });
+  const output = accessor('fall rotation', 'VEC4', new Float32Array(rotations));
+  const sampler = doc.createAnimationSampler().setInput(times).setOutput(output).setInterpolation('LINEAR');
+  const channel = doc.createAnimationChannel().setTargetNode(pelvis).setTargetPath('rotation').setSampler(sampler);
+  doc.createAnimation('fall').addSampler(sampler).addChannel(channel);
+}
+fs.mkdirSync(destination, { recursive: true });
+for (const variant of variants) {
+  const doc = await readSource(), mats = materials(doc);
+  prepareSculptedBody(doc, mats);
+  addCartoonDetails(doc, mats, variant);
+  addAnimations(doc);
+  await io.write(path.join(destination, variant + '.glb'), doc);
+  console.log('Generated', variant);
+}

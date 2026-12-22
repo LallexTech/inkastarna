@@ -29,8 +29,16 @@ func run() -> void:
 	check(game.players.size() == 10,"Ten athletes instantiated")
 	for p: FutsalAthlete in game.players:
 		check(p.animation != null,"Imported animation player: "+p.model_id)
+		var skeletons := p.visual.find_children("*","Skeleton3D",true,false)
+		check(not skeletons.is_empty(),"Imported skeleton: "+p.model_id)
+		if not skeletons.is_empty():
+			var skeleton := skeletons[0] as Skeleton3D
+			var head := skeleton.find_bone("Head")
+			check(head >= 0,"Head bone: "+p.model_id)
+			if head >= 0:
+				check(skeleton.get_bone_pose_scale(head).is_equal_approx(FutsalAthlete.FACE_DIMENSIONS[p.model_id]),"Face proportions: "+p.model_id)
 		if p.animation != null:
-			for clip: String in ["idle","run","punch","kick","celebrate","block","hit","fall"]:
+			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall"]:
 				check(p.animation.has_animation(clip),"Imported clip: "+p.model_id+"/"+clip)
 	# Exercise real match state transitions and combat.
 	var human: FutsalAthlete = game.players[0]

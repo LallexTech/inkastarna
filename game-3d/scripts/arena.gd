@@ -26,6 +26,32 @@ func _ready() -> void:
 	build_markings()
 	build_goals()
 	build_hall()
+	batch_static_boxes()
+
+func batch_static_boxes() -> void:
+	var batches: Dictionary = {}
+	for child in get_children():
+		if not child is MeshInstance3D or not child.mesh is BoxMesh or not child.visible: continue
+		var instance := child as MeshInstance3D
+		var size: Vector3 = (instance.mesh as BoxMesh).size
+		var key := str(instance.material_override.get_instance_id())+"_"+str(instance.cast_shadow)
+		if not batches.has(key):
+			batches[key] = {"material":instance.material_override,"shadow":instance.cast_shadow,"transforms":[]}
+		batches[key]["transforms"].append(Transform3D(instance.basis*Basis.from_scale(size),instance.position))
+		instance.free()
+	for batch: Dictionary in batches.values():
+		var cube := BoxMesh.new()
+		cube.size = Vector3.ONE
+		cube.material = batch["material"]
+		var mesh := MultiMesh.new()
+		mesh.transform_format = MultiMesh.TRANSFORM_3D
+		mesh.mesh = cube
+		mesh.instance_count = batch["transforms"].size()
+		for i in range(mesh.instance_count): mesh.set_instance_transform(i,batch["transforms"][i])
+		var combined := MultiMeshInstance3D.new()
+		combined.multimesh = mesh
+		combined.cast_shadow = batch["shadow"]
+		add_child(combined)
 
 static func material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -61,7 +87,7 @@ func build_floor() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	var plank := BoxMesh.new()
-	plank.size = Vector3(2.26,0.025,0.365)
+	plank.size = Vector3(2.27,0.006,0.37)
 	var plank_material := material(Color.WHITE)
 	plank_material.vertex_color_use_as_albedo = true
 	plank.material = plank_material
@@ -72,8 +98,8 @@ func build_floor() -> void:
 			var i: int = row * 15 + col
 			var x: float = -15.82 + col * 2.27 + (0.38 if row % 2 == 0 else 0.0)
 			var z: float = -8.7 + row * 0.37
-			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(x,-0.018,z)))
-			mm.set_instance_color(i, Color("#d3a16a").darkened(rng.randf_range(0,0.15)))
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(x,-0.009,z)))
+			mm.set_instance_color(i, Color("#997044").darkened(rng.randf_range(0,0.09)))
 	var boards := MultiMeshInstance3D.new()
 	boards.multimesh = mm
 	boards.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -187,18 +213,46 @@ func build_hall() -> void:
 	world.background_color = Color("#182532")
 	world.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	world.ambient_light_color = Color("#e6ecff")
-	world.ambient_light_energy = 0.48
+	world.ambient_light_energy = 0.38
 	env.environment = world
 	add_child(env)
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-60,-32,0)
-	light.light_energy = 0.84
+	light.light_energy = 0.72
 	light.shadow_enabled = true
 	light.directional_shadow_max_distance = 42
 	add_child(light)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-28,135,0)
+	rim.light_color = Color("#ffc18a")
+	rim.light_energy = 0.24
+	add_child(rim)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-24,-125,0)
+	fill.light_color = Color("#91baff")
+	fill.light_energy = 0.15
+	add_child(fill)
 	box(Vector3(0,3,-11.2),Vector3(35,6,0.45),concrete)
+	box(Vector3(0,3,11.2),Vector3(35,6,0.45),concrete)
+	var trim := material(Color("#d69e43"))
+	var glow := material(Color("#63b1df"))
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for z: float in [-10.93,10.93]:
+		box(Vector3(0,3.54,z),Vector3(33,0.055,0.07),trim)
+		box(Vector3(0,5.25,z),Vector3(33,0.08,0.07),glow)
+		for x in range(-15,16,5):
+			box(Vector3(x,4.35,z),Vector3(.14,1.5,.10),steel)
+			if z>0:
+				box(Vector3(x+2,4.35,z-.08),Vector3(3.8,.85,.08),navy)
+				var banner := "STORA MOSSEN" if x==0 else ("INKASTARNA" if x<0 else "FUTSAL FIGHT CLUB")
+				sign_text(banner,Vector3(x+2,4.35,z-.15),30,PI)
 	for side: int in [-1,1]:
 		box(Vector3(side*16.8,3,0),Vector3(0.45,6,22),concrete)
+		box(Vector3(side*16.53,4.7,0),Vector3(.08,.09,21),glow)
+		box(Vector3(side*16.53,2.7,0),Vector3(.08,.065,21),trim)
+		for z: float in [-6.0,0.0,6.0]:
+			box(Vector3(side*16.49,3.8,z),Vector3(.12,1.3,4.8),navy)
+			sign_text("FUTSAL FIGHT CLUB" if z==0 else "INKASTARNA",Vector3(side*16.38,3.8,z),32,-side*PI/2)
 		for i in range(5):
 			box(Vector3(side*16.45,3,-8+i*4),Vector3(0.32,6,0.35),steel)
 	# Low spectator terraces stay visible from the broadcast camera.
@@ -209,6 +263,13 @@ func build_hall() -> void:
 		for section in range(5):
 			box(Vector3(-10+section*5,top+0.12,z),Vector3(4.5,0.20,0.53),seat if section%2==0 else navy)
 			box(Vector3(-10+section*5,top+0.39,z-0.20),Vector3(4.5,0.42,0.13),seat)
+	for row in range(2):
+		var z: float = 9.40+row*.74
+		var top: float = .46+row*.46
+		box(Vector3(0,top/2,z),Vector3(25.5,top,.69),concrete)
+		for section in range(5):
+			box(Vector3(-10+section*5,top+.12,z),Vector3(4.5,.20,.53),seat if section%2==0 else navy)
+			box(Vector3(-10+section*5,top+.39,z+.20),Vector3(4.5,.42,.13),seat)
 	for x: float in [-8.0,0.0,8.0]:
 		box(Vector3(x,4.35,-10.93),Vector3(6,1.22,0.13),navy)
 		sign_text("INKASTARNA" if x!=0 else "FUTSAL FIGHT CLUB",Vector3(x,4.35,-10.82),52 if x!=0 else 40)
@@ -251,13 +312,13 @@ func build_crowd() -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		mm.mesh = body_mesh if mm == torsos else head_mesh
-		mm.instance_count = 64
+		mm.instance_count = 96
 	var colors: Array[Color] = [Color("#4c6680"),Color("#bd9d67"),Color("#526752"),Color("#303f55"),Color("#a44b43")]
-	for i in range(64):
-		var row: int = i / 16
+	for i in range(96):
+		var row: int = (i if i<64 else i-64) / 16
 		var x: float = -11.3 + (i % 16) * 1.49 + rng.randf_range(-0.15,0.15)
-		var y: float = 0.81 + row * 0.43
-		var z: float = -8.30 - row * 0.74
+		var y: float = .81+row*.43 if i<64 else .95+row*.46
+		var z: float = -8.30-row*.74 if i<64 else 9.40+row*.74
 		torsos.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(x,y,z)))
 		torsos.set_instance_color(i,colors[i % colors.size()])
 		heads.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(x,y+0.38,z+0.02)))
