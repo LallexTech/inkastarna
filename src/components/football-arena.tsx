@@ -406,6 +406,10 @@ export default function FootballArena({ playerId, players }: { playerId: string 
 
   return (
     <div className="arena-layout">
+      {!roomId && <section className="panel arena-panel">
+        <div className="panel-heading"><div><span className="section-kicker">INKASTARNA · 3D</span><h2>Futsal Fight Club</h2></div><Gamepad2 size={23} /></div>
+        <div className="arena-entry"><p>Futsal, närkamper och måldueller mot AI i en ny 3D-arena.</p><a className="button dark" href="/fight-club"><Play size={15} /> Öppna 3D-arenan</a></div>
+      </section>}
       <section className="panel arena-panel">
         <div className="panel-heading">
           <div><span className="section-kicker">INKASTARNA · ARKAD</span><h2>Spela tillsammans</h2></div>
