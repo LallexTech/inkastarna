@@ -1,0 +1,269 @@
+class_name FutsalArena
+extends Node3D
+
+const HALF_LENGTH: float = 13.0
+const HALF_WIDTH: float = 7.5
+const GOAL_HALF: float = 1.65
+const GOAL_HEIGHT: float = 2.15
+
+var wood: StandardMaterial3D
+var white: StandardMaterial3D
+var navy: StandardMaterial3D
+var gold: StandardMaterial3D
+var steel: StandardMaterial3D
+var net: StandardMaterial3D
+var net_transforms: Array[Transform3D] = []
+var scoreboard: Label3D
+
+func _ready() -> void:
+	wood = material(Color("#bb8954"))
+	white = material(Color("#fff3d4"))
+	navy = material(Color("#142940"))
+	gold = material(Color("#f4bd57"))
+	steel = material(Color("#53677a"))
+	net = material(Color("#a9b5b7"))
+	build_floor()
+	build_markings()
+	build_goals()
+	build_hall()
+
+static func material(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.82
+	return m
+
+func box(at: Vector3, size: Vector3, mat: Material, collision: bool = false) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = mat
+	add_child(instance)
+	instance.position = at
+	if collision:
+		var body := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		var geometry := BoxShape3D.new()
+		geometry.size = size
+		shape.shape = geometry
+		add_child(body)
+		body.position = at
+		body.add_child(shape)
+	return instance
+
+func build_floor() -> void:
+	box(Vector3(0,-0.18,0), Vector3(34,0.30,22), wood, true)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1926
+	# One instanced draw for the individual parquet planks.
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var plank := BoxMesh.new()
+	plank.size = Vector3(2.26,0.025,0.365)
+	var plank_material := material(Color.WHITE)
+	plank_material.vertex_color_use_as_albedo = true
+	plank.material = plank_material
+	mm.mesh = plank
+	mm.instance_count = 15 * 48
+	for row in range(48):
+		for col in range(15):
+			var i: int = row * 15 + col
+			var x: float = -15.82 + col * 2.27 + (0.38 if row % 2 == 0 else 0.0)
+			var z: float = -8.7 + row * 0.37
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(x,-0.018,z)))
+			mm.set_instance_color(i, Color("#d3a16a").darkened(rng.randf_range(0,0.15)))
+	var boards := MultiMeshInstance3D.new()
+	boards.multimesh = mm
+	boards.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(boards)
+
+func line(a: Vector3, b: Vector3, width: float = 0.055, mat: Material = null) -> void:
+	var direction: Vector3 = b - a
+	var instance := box((a+b)*0.5, Vector3(width,0.015,direction.length()), white if mat == null else mat)
+	instance.rotation.y = atan2(direction.x,direction.z)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func arc(center: Vector3, radius: float, start: float, finish: float, segments: int) -> void:
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, white)
+	for i in range(segments):
+		var a: float = lerpf(start,finish,float(i)/segments)
+		var b: float = lerpf(start,finish,float(i+1)/segments)
+		var va := Vector3(cos(a),0,sin(a))
+		var vb := Vector3(cos(b),0,sin(b))
+		var p := center + va * (radius-0.032)
+		var q := center + va * (radius+0.032)
+		var r := center + vb * (radius-0.032)
+		var s := center + vb * (radius+0.032)
+		for point in [p,q,r,q,s,r]:
+			mesh.surface_set_normal(Vector3.UP)
+			mesh.surface_add_vertex(point)
+	mesh.surface_end()
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	# Use an unshaded double-sided material for flat line geometry.
+	var m := material(Color("#fff3d4"))
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	instance.material_override = m
+	add_child(instance)
+
+func build_markings() -> void:
+	var y: float = 0.014
+	line(Vector3(-13,y,-7.5),Vector3(13,y,-7.5))
+	line(Vector3(-13,y,7.5),Vector3(13,y,7.5))
+	line(Vector3(-13,y,-7.5),Vector3(-13,y,7.5))
+	line(Vector3(13,y,-7.5),Vector3(13,y,7.5))
+	line(Vector3(0,y,-7.5),Vector3(0,y,7.5))
+	arc(Vector3(0,y,0),2.2,0,TAU,48)
+	box(Vector3(0,y,0),Vector3(0.17,0.015,0.17),white)
+	for side: int in [-1,1]:
+		var x: float = side * HALF_LENGTH
+		var inner: float = x - side * 3.8
+		line(Vector3(x,y,-3.3),Vector3(inner,y,-3.3))
+		line(Vector3(inner,y,-3.3),Vector3(inner,y,3.3))
+		line(Vector3(inner,y,3.3),Vector3(x,y,3.3))
+		box(Vector3(x-side*5,y,0),Vector3(0.14,0.015,0.14),white)
+
+func net_bar(at: Vector3, size: Vector3) -> void:
+	net_transforms.append(Transform3D(Basis.IDENTITY.scaled(size),at))
+
+func build_goals() -> void:
+	for side: int in [-1,1]:
+		var x: float = side * HALF_LENGTH
+		var back: float = x + side * 1.65
+		for z: float in [-GOAL_HALF,GOAL_HALF]:
+			box(Vector3(x,GOAL_HEIGHT/2,z),Vector3(0.12,GOAL_HEIGHT,0.12),white,true)
+			box(Vector3(back,GOAL_HEIGHT/2,z),Vector3(0.07,GOAL_HEIGHT,0.07),steel)
+			box(Vector3((x+back)/2,GOAL_HEIGHT,z),Vector3(1.7,0.07,0.07),steel)
+			for i in range(7):
+				net_bar(Vector3(lerpf(x,back,i/6.0),GOAL_HEIGHT/2,z),Vector3(0.018,GOAL_HEIGHT,0.018))
+			for i in range(1,8):
+				net_bar(Vector3((x+back)/2,i*GOAL_HEIGHT/8,z),Vector3(1.65,0.018,0.018))
+		box(Vector3(x,GOAL_HEIGHT,0),Vector3(0.12,0.12,GOAL_HALF*2+0.12),white,true)
+		box(Vector3(back,1.05,0),Vector3(0.08,2.1,GOAL_HALF*2),net,true).visible = false
+		for i in range(15):
+			net_bar(Vector3(back,GOAL_HEIGHT/2,-GOAL_HALF+i*GOAL_HALF*2/14),Vector3(0.018,GOAL_HEIGHT,0.018))
+		for i in range(9):
+			net_bar(Vector3(back,i*GOAL_HEIGHT/8,0),Vector3(0.018,0.018,GOAL_HALF*2))
+		for zsign: int in [-1,1]:
+			box(Vector3(x,0.42,zsign*(GOAL_HALF+HALF_WIDTH)/2),Vector3(0.17,0.84,HALF_WIDTH-GOAL_HALF),navy,true)
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	mesh.material = net
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = net_transforms.size()
+	for i in range(net_transforms.size()): mm.set_instance_transform(i,net_transforms[i])
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = mm
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+	# Invisible high wall prevents the ball from escaping above the boards.
+	for side: int in [-1,1]:
+		box(Vector3(0,0.40,side*7.68),Vector3(26.4,0.8,0.27),navy,true)
+		box(Vector3(0,2.0,side*7.82),Vector3(26.4,4,0.1),navy,true).visible = false
+
+func sign_text(value: String, at: Vector3, size: int, rotation_y: float = 0.0) -> Label3D:
+	var label := Label3D.new()
+	label.text = value
+	label.font_size = size
+	label.pixel_size = 0.012
+	label.modulate = Color("#f8dda3")
+	label.outline_size = 3
+	label.rotation.y = rotation_y
+	add_child(label)
+	label.position = at
+	return label
+
+func build_hall() -> void:
+	var concrete := material(Color("#293847"))
+	var seat := material(Color("#254765"))
+	var env := WorldEnvironment.new()
+	var world := Environment.new()
+	world.background_mode = Environment.BG_COLOR
+	world.background_color = Color("#182532")
+	world.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.ambient_light_color = Color("#e6ecff")
+	world.ambient_light_energy = 0.48
+	env.environment = world
+	add_child(env)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-60,-32,0)
+	light.light_energy = 0.84
+	light.shadow_enabled = true
+	light.directional_shadow_max_distance = 42
+	add_child(light)
+	box(Vector3(0,3,-11.2),Vector3(35,6,0.45),concrete)
+	for side: int in [-1,1]:
+		box(Vector3(side*16.8,3,0),Vector3(0.45,6,22),concrete)
+		for i in range(5):
+			box(Vector3(side*16.45,3,-8+i*4),Vector3(0.32,6,0.35),steel)
+	# Low spectator terraces stay visible from the broadcast camera.
+	for row in range(4):
+		var z: float = -8.30-row*0.74
+		var top: float = 0.32+row*0.43
+		box(Vector3(0,top/2,z),Vector3(25.5,top,0.69),concrete)
+		for section in range(5):
+			box(Vector3(-10+section*5,top+0.12,z),Vector3(4.5,0.20,0.53),seat if section%2==0 else navy)
+			box(Vector3(-10+section*5,top+0.39,z-0.20),Vector3(4.5,0.42,0.13),seat)
+	for x: float in [-8.0,0.0,8.0]:
+		box(Vector3(x,4.35,-10.93),Vector3(6,1.22,0.13),navy)
+		sign_text("INKASTARNA" if x!=0 else "FUTSAL FIGHT CLUB",Vector3(x,4.35,-10.82),52 if x!=0 else 40)
+	for side: int in [-1,1]:
+		box(Vector3(side*5,0.4,8.47),Vector3(4,0.18,0.65),steel)
+		box(Vector3(side*5,0.8,8.75),Vector3(4,0.65,0.13),navy)
+		for xoff: float in [-1.7,1.7]:
+			box(Vector3(side*5+xoff,0.16,8.47),Vector3(0.13,0.35,0.55),steel)
+	# Architectural trusses and bright light panels beyond the court.
+	for x in range(-12,13,6):
+		box(Vector3(x,5.9,-10.8),Vector3(0.17,0.2,1.1),steel)
+		var lamp := material(Color("#fff7db"))
+		lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		box(Vector3(x,5.7,-10.4),Vector3(3.2,0.11,0.5),lamp)
+	scoreboard = sign_text("0  :  0",Vector3(0,2.65,-10.83),64)
+	build_crowd()
+
+func build_crowd() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1926
+	var torsos := MultiMesh.new()
+	var heads := MultiMesh.new()
+	var body_mesh := CapsuleMesh.new()
+	body_mesh.radius = 0.18
+	body_mesh.height = 0.57
+	body_mesh.radial_segments = 8
+	body_mesh.rings = 3
+	var body_material := material(Color.WHITE)
+	body_material.vertex_color_use_as_albedo = true
+	body_mesh.material = body_material
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.13
+	head_mesh.height = 0.26
+	head_mesh.radial_segments = 8
+	head_mesh.rings = 4
+	var head_material := material(Color.WHITE)
+	head_material.vertex_color_use_as_albedo = true
+	head_mesh.material = head_material
+	for mm: MultiMesh in [torsos,heads]:
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = body_mesh if mm == torsos else head_mesh
+		mm.instance_count = 64
+	var colors: Array[Color] = [Color("#4c6680"),Color("#bd9d67"),Color("#526752"),Color("#303f55"),Color("#a44b43")]
+	for i in range(64):
+		var row: int = i / 16
+		var x: float = -11.3 + (i % 16) * 1.49 + rng.randf_range(-0.15,0.15)
+		var y: float = 0.81 + row * 0.43
+		var z: float = -8.30 - row * 0.74
+		torsos.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(x,y,z)))
+		torsos.set_instance_color(i,colors[i % colors.size()])
+		heads.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(x,y+0.38,z+0.02)))
+		heads.set_instance_color(i,Color("#bf9677").darkened(rng.randf_range(0,0.38)))
+	for mm: MultiMesh in [torsos,heads]:
+		var instance := MultiMeshInstance3D.new()
+		instance.multimesh = mm
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(instance)
