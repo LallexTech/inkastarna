@@ -1,0 +1,57 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { chromium } from '@playwright/test';
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../public/fight-club');
+const output=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../screenshots');
+for(const name of ['index.html','index.js','index.wasm','index.pck']){
+ if(!fs.existsSync(path.join(root,name)))throw new Error('Missing Godot Web export: '+name);
+}
+const types={'.html':'text/html','.js':'text/javascript','.wasm':'application/wasm','.pck':'application/octet-stream','.png':'image/png','.json':'application/json','.svg':'image/svg+xml'};
+const server=http.createServer((req,res)=>{
+ const url=new URL(req.url,'http://localhost');const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
+ if(!/^[a-zA-Z0-9._-]+$/.test(name)){res.writeHead(404).end();return;}
+ const file=path.join(root,name);
+ if(!fs.existsSync(file)){res.writeHead(404).end();return;}
+ res.writeHead(200,{'Content-Type':types[path.extname(file)]??'application/octet-stream'});
+ fs.createReadStream(file).pipe(res);
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+let browser;
+try {
+ browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ const page=await browser.newPage({viewport:{width:1280,height:720}});
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('console',m=>{if(m.type()==='error'&&/SCRIPT ERROR|Parse Error|WebGL context lost/.test(m.text()))errors.push(m.text());});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/?smoke=1');
+ await page.waitForFunction(()=>window.__inkastarnaSmoke?.players===10,{},{timeout:90000});
+ const before=await page.evaluate(()=>window.__inkastarnaSmoke);
+ assert.equal(before.phase,0);
+ assert.equal(before.players,10);
+ await page.locator('canvas').click({position:{x:640,y:360}});
+ await page.keyboard.down('d');
+ await page.waitForTimeout(700);
+ await page.keyboard.up('d');
+ await page.waitForTimeout(150);
+ const after=await page.evaluate(()=>window.__inkastarnaSmoke);
+ assert.ok(after.x>before.x+0.15,'Keyboard movement did not move the selected player');
+ assert.ok(after.clock<before.clock,'Match clock did not advance');
+ assert.deepEqual(errors,[]);
+ await page.waitForFunction(()=>window.__inkastarnaSmoke?.clock<176,{},{timeout:30000});
+ fs.mkdirSync(output,{recursive:true});
+ await page.screenshot({path:path.join(output,'desktop-match.png')});
+ const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ await mobile.goto('http://127.0.0.1:'+server.address().port+'/?smoke=1');
+ await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.players===10,{},{timeout:90000});
+ await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.clock<176,{},{timeout:30000});
+ const mobileBefore=await mobile.evaluate(()=>window.__inkastarnaSmoke.selected);
+ // The 1280x720 game canvas scales to 693.3x390 in this landscape viewport.
+ await mobile.touchscreen.tap(616,348);
+ await mobile.waitForFunction(previous=>window.__inkastarnaSmoke?.selected!==previous,mobileBefore,{timeout:10000});
+ await mobile.screenshot({path:path.join(output,'mobile-match.png')});
+ console.log('Godot Web smoke passed; desktop and mobile-layout screenshots saved to '+output);
+} finally {await browser?.close();await new Promise(resolve=>server.close(resolve));}

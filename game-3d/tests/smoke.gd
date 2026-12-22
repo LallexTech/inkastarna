@@ -1,0 +1,71 @@
+extends SceneTree
+
+var failures: int = 0
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		push_error(message)
+		failures += 1
+
+func run() -> void:
+	var rules := FutsalRules.new()
+	check(rules.goal_side(Vector3(13.3,.3,0)) == 0,"Home goal detected")
+	check(rules.goal_side(Vector3(-13.3,.3,0)) == 1,"Away goal detected")
+	check(rules.goal_side(Vector3(13.3,.3,2)) == -1,"Outside goal width")
+	check(rules.goal_side(Vector3(13.3,3,0)) == -1,"Above crossbar")
+	check(rules.record_goal(0),"First goal accepted")
+	check(not rules.record_goal(0),"Duplicate goal rejected")
+	check(rules.score[0] == 1,"Score remains one")
+	rules.tick(1.0)
+	check(rules.clock == 180.0,"Match clock pauses for celebrations")
+	var packed := load("res://scenes/match.tscn") as PackedScene
+	var game = packed.instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	check(game.players.size() == 10,"Ten athletes instantiated")
+	for p: FutsalAthlete in game.players:
+		check(p.animation != null,"Imported animation player: "+p.model_id)
+		if p.animation != null:
+			for clip: String in ["idle","run","punch","kick","celebrate","block","hit","fall"]:
+				check(p.animation.has_animation(clip),"Imported clip: "+p.model_id+"/"+clip)
+	# Exercise real match state transitions and combat.
+	var human: FutsalAthlete = game.players[0]
+	var before: Vector3 = human.position
+	human.drive(Vector3.RIGHT,false,false,.1)
+	check(human.position.x > before.x,"Controllable movement")
+	game.ball.reset(human.global_position+Vector3(.6,.2,0))
+	check(game.kick_ball(human,false),"Shoot close ball")
+	check(game.ball.linear_velocity.length()>5.0,"Ball receives velocity")
+	game.begin_goal(0)
+	check(game.rules.phase == FutsalRules.Phase.CELEBRATION,"Goal triggers celebration")
+	game.begin_goal(0)
+	check(game.rules.score[0] == 1,"Match duplicate guard")
+	game.start_duel()
+	check(game.rules.phase == FutsalRules.Phase.DUEL,"Duel starts")
+	var a: FutsalAthlete = game.home_fighter
+	var b: FutsalAthlete = game.away_fighter
+	a.global_position=Vector3(-.6,0,0)
+	b.global_position=Vector3(.6,0,0)
+	a.facing=Vector3.RIGHT
+	check(FutsalCombat.attack(a,b,true,true),"Heavy attack lands")
+	check(b.health<100 and b.impulse.length()>0,"Health and knockback recorded")
+	game.end_duel(b)
+	check(b.penalty == 30.0,"Loser receives 30 second penalty")
+	game.end_duel(a)
+	check(a.penalty == 0.0,"Repeated penalty blocked")
+	game.resume_football()
+	check(not b.visible and b.penalty>0,"Excluded player stays absent")
+	b.penalty=.01
+	game.football_step(.02)
+	check(b.visible and b.penalty==0.0,"Excluded player returns")
+	# Let already-started one-shot audio finish before tearing down the headless engine.
+	game.set_physics_process(false)
+	await create_timer(0.7).timeout
+	game.queue_free()
+	await process_frame
+	print("Inkastarna smoke test failures: ",failures)
+	quit(1 if failures>0 else 0)
