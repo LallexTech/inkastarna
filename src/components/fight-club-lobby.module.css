@@ -1,0 +1,17 @@
+.page{max-width:980px;margin:36px auto;padding:0 20px 48px;color:#eaf1f8}
+.hero{padding:42px 32px;border:1px solid #35485e;border-radius:20px;background:radial-gradient(ellipse at 86% 0%,#824034 0%,transparent 42%),linear-gradient(130deg,#142c45,#111b2b 75%);box-shadow:0 18px 45px #0003}
+.hero h1{font-size:clamp(2.2rem,6vw,4.4rem);line-height:1.04;margin:12px 0;font-weight:850;letter-spacing:-.05em}
+.hero p,.card p{color:#c4d2e0;line-height:1.5}
+.kicker{color:#ffcb70;font-size:.75rem;font-weight:800;letter-spacing:.14em}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
+.card{background:#152337;border:1px solid #33475e;border-radius:16px;padding:24px}
+.card h2{margin:8px 0 0;font-size:1.6rem}
+.button,.secondary{display:inline-block;border:0;border-radius:9px;padding:11px 16px;font-weight:750;cursor:pointer;text-decoration:none}
+.button{background:#ffc669;color:#172131}
+.secondary{background:#2b4057;color:#eaf1f8;margin:0 0 10px}
+.button:disabled,.secondary:disabled{opacity:.5;cursor:default}
+.form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.form label{width:100%;font-size:.85rem;color:#c4d2e0}
+.form input{width:112px;background:#0d1928;color:#fff;border:1px solid #50677d;border-radius:8px;padding:11px;font:inherit;letter-spacing:.13em}
+.error{color:#ffaaa0!important}.hint,.back{color:#a7bacd;font-size:.9rem}.back{text-decoration:underline}
+@media(max-width:650px){.cards{grid-template-columns:1fr}.hero{padding:28px 20px}.page{margin-top:16px}}

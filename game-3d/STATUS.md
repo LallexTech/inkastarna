@@ -82,3 +82,22 @@ Existing /api/game-ticket uses short-lived HMAC signed room/character tokens, va
 1. Manual desktop/phone play, measure performance, balance controls and AI; check authenticated roster when database access is available.
 2. Deploy isolated Netlify preview and verify /fight-club from existing app when hosting access is available. Keep production unchanged until approved.
 3. M2 improve futsal tactics and goalkeepers; M3 better retargeted humanoid art and player profiles; M4 advanced combat/celebrations, M5 all individual abilities, M6 server-authoritative rooms, M7 graphics/mobile/audio optimization.
+
+## Current iteration
+
+- Replaced the runtime athletes with five cartoon variants on the
+  [Quaternius Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html)
+  CC0 rig. Custom faces, hair, fists, shoes and clothing use the shared rig.
+  The animation clips are adapted from Mesh2Motion. Source and regeneration
+  instructions are in `tools/hero-source/README.md`.
+- Added a third-person follow camera, orbit and spectator controls, combo attacks,
+  guard timing, dodge windows and impact feedback.
+- Added private multiplayer rooms, signed game tickets and a separate
+  authoritative Fight Club Durable Object. The existing 2D room protocol remains
+  separate. The lobby is at `/fight-club`.
+- The Web export and browser screenshots are in `public/fight-club` and
+  `game-3d/screenshots`. Run the targeted asset and simulation tests with
+  `node --test game-3d/tests/hero-assets.test.mjs realtime/tests/fight-club.test.mjs`.
+- Local Worker and two-browser tests use a test ticket secret and simulated
+  authentication. Live authentication, real-device performance and deployed
+  multiplayer still require verification. Production deployment requires explicit approval.
