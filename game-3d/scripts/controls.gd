@@ -7,7 +7,7 @@ const ACTIONS: Dictionary = {
 	"shoot":[KEY_SPACE],"pass":[KEY_F],"sprint":[KEY_SHIFT],
 	"light":[KEY_J],"heavy":[KEY_K],"guard":[KEY_L],
 	"dodge":[KEY_E],"switch":[KEY_TAB],"special":[KEY_Q],
-	"restart":[KEY_R],"quality":[KEY_G]
+	"restart":[KEY_R],"quality":[KEY_G],"camera":[KEY_V],"watch":[KEY_C],"leave":[KEY_ESCAPE]
 }
 const PAD: Dictionary = {
 	"shoot":JOY_BUTTON_A,"pass":JOY_BUTTON_X,"sprint":JOY_BUTTON_LEFT_SHOULDER,

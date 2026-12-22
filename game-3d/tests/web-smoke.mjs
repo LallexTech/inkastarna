@@ -32,18 +32,35 @@ try {
  const before=await page.evaluate(()=>window.__inkastarnaSmoke);
  assert.equal(before.phase,0);
  assert.equal(before.players,10);
+ fs.mkdirSync(output,{recursive:true});
+ // Capture the front view before the other players approach the camera.
+ await page.mouse.move(640,360);
+ await page.mouse.down({button:'right'});
+ await page.mouse.move(1160,360,{steps:16});
+ await page.mouse.up({button:'right'});
+ await page.waitForTimeout(500);
+ await page.screenshot({path:path.join(output,'fighter-front.png')});
+ await page.mouse.down({button:'right'});
+ await page.mouse.move(640,360,{steps:16});
+ await page.mouse.up({button:'right'});
  await page.locator('canvas').click({position:{x:640,y:360}});
  await page.keyboard.down('d');
- await page.waitForTimeout(700);
+ await page.waitForFunction(prior=>{
+   const now=window.__inkastarnaSmoke;
+   return now&&Math.hypot(now.x-prior.x,now.z-prior.z)>.5;
+ },before,{timeout:30000});
  await page.keyboard.up('d');
  await page.waitForTimeout(150);
  const after=await page.evaluate(()=>window.__inkastarnaSmoke);
- assert.ok(after.x>before.x+0.15,'Keyboard movement did not move the selected player');
+ assert.ok(Math.hypot(after.x-before.x,after.z-before.z)>0.15,'Keyboard movement did not move the selected player: '+JSON.stringify({before,after,errors}));
  assert.ok(after.clock<before.clock,'Match clock did not advance');
  assert.deepEqual(errors,[]);
  await page.waitForFunction(()=>window.__inkastarnaSmoke?.clock<176,{},{timeout:30000});
- fs.mkdirSync(output,{recursive:true});
  await page.screenshot({path:path.join(output,'desktop-match.png')});
+ await page.keyboard.press('j');
+ await page.waitForFunction(()=>['punch','hook'].includes(window.__inkastarnaSmoke?.animation),{},{timeout:10000});
+ await page.keyboard.press('v');
+ await page.waitForFunction(()=>window.__inkastarnaSmoke?.camera==='BROADCAST',{},{timeout:10000});
  const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  await mobile.goto('http://127.0.0.1:'+server.address().port+'/?smoke=1');
  await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.players===10,{},{timeout:90000});

@@ -26,6 +26,17 @@ var profile_status: String = "OFFLINE ROSTER"
 var roster_request: HTTPRequest
 var smoke_enabled: bool = false
 var smoke_timer: float = 0.0
+enum CameraMode { FOLLOW, BROADCAST, WATCH }
+var camera_mode: CameraMode = CameraMode.FOLLOW
+var camera_yaw: float = 0.0
+var watch_slot: int = 0
+var camera_snap: bool = true
+var camera_shake: float = 0.0
+var mouse_orbit: bool = false
+var camera_recenter_delay: float = 0.0
+var online: FutsalOnline
+var online_tick: int = -1
+var online_phase: int = -1
 
 func _ready() -> void:
 	FutsalControls.install()
@@ -51,12 +62,14 @@ func _ready() -> void:
 	selected = players[0]
 	selected.set_selected(true)
 	camera = Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 23.0
-	camera.position = Vector3(0,20,20)
+	camera.fov = 62
+	camera.near = 0.12
+	camera.far = 85
+	camera.position = Vector3(-8,2.8,0)
 	add_child(camera)
 	camera.look_at(Vector3.ZERO,Vector3.UP)
 	camera.current = true
+	camera_yaw = atan2(selected.facing.x,selected.facing.z)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = FutsalHUD.new()
@@ -65,6 +78,14 @@ func _ready() -> void:
 	status_time = 2.0
 	if OS.has_feature("web"):
 		smoke_enabled = bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('smoke')"))
+		var room: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('room')")
+		if room is String and not room.is_empty():
+			online = FutsalOnline.new()
+			add_child(online)
+			online.start_room(room,str(JavaScriptBridge.eval("location.origin")))
+			ball.freeze = true
+			ball.collision_layer = 0
+			ball.collision_mask = 0
 		request_roster()
 
 func request_roster() -> void:
@@ -124,7 +145,136 @@ func _on_roster(result: int, code: int, _headers: PackedStringArray, body: Packe
 func flat(value: Vector3) -> Vector3:
 	return FutsalAI.flat(value)
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		mouse_orbit = event.pressed
+	elif event is InputEventMouseMotion and mouse_orbit:
+		camera_yaw -= event.relative.x * 0.006
+		camera_recenter_delay = 4
+
+func player_movement() -> Vector3:
+	var raw := FutsalControls.movement(hud.touch_move)
+	if camera_mode == CameraMode.BROADCAST:
+		return raw
+	var forward := Vector3(sin(camera_yaw),0,cos(camera_yaw))
+	var right := forward.cross(Vector3.UP)
+	return (right*raw.x-forward*raw.z).limit_length(1)
+
+func online_step(delta: float) -> void:
+	var move := player_movement()
+	var duel := rules.phase == FutsalRules.Phase.DUEL
+	var light := hud.pressed("light")
+	var heavy := hud.pressed("heavy")
+	var shoot := hud.pressed("shoot")
+	var pass_ball := hud.pressed("pass")
+	online.submit({"x":move.x,"z":move.z,"guard":hud.down("guard"),"sprint":hud.down("sprint"),
+		"light":light or (duel and pass_ball),"heavy":heavy or (duel and shoot),
+		"shoot":shoot and not duel,"pass":pass_ball and not duel,"dodge":hud.pressed("dodge"),
+		"special":hud.pressed("special"),"switch":hud.pressed("switch")},delta)
+	if online.latest.is_empty(): return
+	var state := online.latest
+	var slot := clampi(int(state.get("slot",0)),0,9)
+	var next_phase := int(state.get("phase",0))
+	var snap := next_phase != online_phase
+	online_phase = next_phase
+	online_tick = int(state.get("tick",0))
+	if selected != players[slot]:
+		if selected != null: selected.set_selected(false)
+		selected = players[slot]
+		selected.set_selected(true)
+		if camera_mode == CameraMode.FOLLOW:
+			camera_yaw = atan2(selected.facing.x,selected.facing.z)
+			camera_snap = true
+	match next_phase:
+		0: rules.phase = FutsalRules.Phase.FOOTBALL
+		1: rules.phase = FutsalRules.Phase.CELEBRATION
+		2: rules.phase = FutsalRules.Phase.DUEL
+		3: rules.phase = FutsalRules.Phase.RESTART
+		4: rules.phase = FutsalRules.Phase.FINISHED
+	rules.clock = float(state.get("clock",180))
+	rules.phase_time = float(state.get("phaseTime",0))
+	var score_data: Array = state.get("score",[0,0])
+	if score_data.size() == 2:
+		if int(score_data[0]) != rules.score[0] or int(score_data[1]) != rules.score[1]: audio.play_sound("goal")
+		rules.score[0] = int(score_data[0])
+		rules.score[1] = int(score_data[1])
+	var scorer_slot := int(state.get("scorer",-1))
+	var rival_slot := int(state.get("challenger",-1))
+	scorer = players[scorer_slot] if scorer_slot>=0 and scorer_slot<10 else null
+	challenger = players[rival_slot] if rival_slot>=0 and rival_slot<10 else null
+	home_fighter = null
+	away_fighter = null
+	if scorer != null and challenger != null:
+		home_fighter = scorer if scorer.team == 0 else challenger
+		away_fighter = challenger if scorer.team == 0 else scorer
+	var entries: Array = state.get("players",[])
+	for entry: Variant in entries:
+		if not entry is Dictionary: continue
+		var index := int(entry.get("slot",-1))
+		if index<0 or index>=10: continue
+		var p := players[index]
+		var model := str(entry.get("model",PLAYER_IDS[index]))
+		if model in PLAYER_IDS or model == "frigolito":
+			var asset := ("frigolito-blue" if p.team == 0 else "frigolito-red") if model == "frigolito" else model
+			if p.render_model != asset: p.load_model(asset)
+		var target := Vector3(float(entry.get("x",0)),0,float(entry.get("z",0)))
+		p.global_position = target if snap or p.global_position.distance_to(target)>3 else p.global_position.lerp(target,minf(1,delta*16))
+		p.facing = Vector3(float(entry.get("fx",1)),0,float(entry.get("fz",0))).normalized()
+		if p.facing.length_squared()>.1:
+			p.visual.rotation.y = lerp_angle(p.visual.rotation.y,atan2(p.facing.x,p.facing.z),1 if snap else minf(1,delta*18))
+		p.health = float(entry.get("hp",100))
+		p.stamina = float(entry.get("stamina",100))
+		p.penalty = float(entry.get("penalty",0))
+		p.ability_cooldown = float(entry.get("boostCooldown",0))
+		var human_name := str(entry.get("name",""))
+		p.display_name = human_name if bool(entry.get("human",false)) and not human_name.is_empty() else model.capitalize()
+		p.label.text = p.display_name
+		var present := p.penalty <= 0 and (next_phase not in [2,3] or p == home_fighter or p == away_fighter)
+		if p.visible != present:
+			p.set_present(present)
+			p.collision_layer = 0
+			p.collision_mask = 0
+		p.selected_ring.visible = p == selected and present
+		var clip := str(entry.get("clip","idle"))
+		if clip != p.current_animation:
+			var duration := float(entry.get("clipTime",0))
+			if duration > 0 and clip not in ["idle","run","block"]: p.action(clip,duration)
+			else: p.play_clip(clip)
+	var ball_data: Dictionary = state.get("ball",{})
+	var ball_target := Vector3(float(ball_data.get("x",0)),.22,float(ball_data.get("z",0)))
+	ball.global_position = ball_target if snap else ball.global_position.lerp(ball_target,minf(1,delta*20))
+	ball.visible = next_phase != 2 and next_phase != 3
+
 func _physics_process(delta: float) -> void:
+	if hud.pressed("leave") and OS.has_feature("web"):
+		JavaScriptBridge.eval("location.href='/fight-club/'")
+		return
+	if hud.pressed("camera"):
+		camera_mode = CameraMode.BROADCAST if camera_mode != CameraMode.BROADCAST else CameraMode.FOLLOW
+		camera_snap = true
+		if selected != null: camera_yaw = atan2(selected.facing.x,selected.facing.z)
+	if hud.pressed("watch"):
+		watch_slot = (watch_slot+1)%players.size()
+		camera_mode = CameraMode.WATCH
+		camera_snap = true
+		if camera_mode == CameraMode.WATCH:
+			camera_yaw = atan2(players[watch_slot].facing.x,players[watch_slot].facing.z)
+	camera_yaw -= hud.camera_drag
+	if absf(hud.camera_drag)>.001: camera_recenter_delay = 4
+	hud.camera_drag = 0
+	var pads := Input.get_connected_joypads()
+	if not pads.is_empty():
+		var orbit: float = Input.get_joy_axis(pads[0],JOY_AXIS_RIGHT_X)
+		if absf(orbit)>0.18:
+			camera_yaw -= orbit*delta*2.1
+			camera_recenter_delay = 4
+	if player_movement().length_squared()>.04:
+		camera_recenter_delay = maxf(camera_recenter_delay,.65) if camera_recenter_delay<3 else camera_recenter_delay
+	else:
+		camera_recenter_delay = maxf(0,camera_recenter_delay-delta)
+		if camera_recenter_delay<=0 and camera_mode==CameraMode.FOLLOW and selected!=null:
+			camera_yaw = lerp_angle(camera_yaw,atan2(selected.facing.x,selected.facing.z),minf(1,delta*2.2))
+	camera_shake = move_toward(camera_shake,0,delta*1.8)
 	if hud.pressed("restart"):
 		get_tree().reload_current_scene()
 		return
@@ -133,6 +283,17 @@ func _physics_process(delta: float) -> void:
 		get_viewport().scaling_3d_scale = 0.68 if low_quality else 1.0
 		for child in arena.get_children():
 			if child is DirectionalLight3D: child.shadow_enabled = not low_quality
+	if online != null:
+		online_step(delta)
+		update_camera(delta)
+		update_hud()
+		if not online.connected:
+			hud.message = "MULTIPLAYER"
+			hud.submessage = online.status+" · ESC för att lämna"
+		else:
+			hud.profile_status = online.status
+		publish_smoke()
+		return
 	rules.tick(delta)
 	status_time = maxf(0,status_time-delta)
 	possession_lock = maxf(0,possession_lock-delta)
@@ -151,12 +312,21 @@ func _physics_process(delta: float) -> void:
 				if p.penalty <= 0: p.play_clip("idle")
 	update_camera(delta)
 	update_hud()
-	if smoke_enabled:
-		smoke_timer -= delta
-		if smoke_timer <= 0:
-			smoke_timer = 0.1
-			var state := {"phase":rules.phase,"clock":rules.clock,"players":players.size(),"x":selected.global_position.x,"z":selected.global_position.z,"selected":selected.slot,"score":rules.score}
-			JavaScriptBridge.eval("window.__inkastarnaSmoke = "+JSON.stringify(state))
+	publish_smoke()
+
+func publish_smoke() -> void:
+	if not smoke_enabled: return
+	smoke_timer -= get_physics_process_delta_time()
+	if smoke_timer > 0: return
+	smoke_timer = .1
+	var positions: Array = []
+	for p in players: positions.append([p.global_position.x,p.global_position.z])
+	var state := {"phase":rules.phase,"clock":rules.clock,"players":players.size(),
+		"x":selected.global_position.x,"z":selected.global_position.z,"selected":selected.slot,
+		"score":rules.score,"positions":positions,"online":online!=null and online.connected,
+		"tick":online_tick,"animation":selected.current_animation,"camera":hud.camera_name,
+		"networkStatus":online.status if online!=null else "offline"}
+	JavaScriptBridge.eval("window.__inkastarnaSmoke = "+JSON.stringify(state))
 
 func football_step(delta: float) -> void:
 	for p in players:
@@ -174,7 +344,7 @@ func football_step(delta: float) -> void:
 	if absf(ball.global_position.x) > 16.4 or absf(ball.global_position.z) > 9.0 or ball.global_position.y < -2:
 		ball.reset(Vector3(0,0.3,0))
 		possession_lock = 0.3
-	var move := FutsalControls.movement(hud.touch_move)
+	var move := player_movement()
 	var chaser_home := FutsalAI.nearest(ball.global_position,players,0)
 	var chaser_away := FutsalAI.nearest(ball.global_position,players,1)
 	var human_pass := hud.pressed("pass")
@@ -279,6 +449,8 @@ func perform_attack(p: FutsalAthlete, heavy: bool, duel: bool) -> void:
 	var target: FutsalAthlete = (away_fighter if p.team==0 else home_fighter) if duel else closest_rival(p)
 	if FutsalCombat.attack(p,target,heavy,duel):
 		audio.play_sound("hit")
+		camera_shake = 0.28 if heavy else 0.12
+		impact_effect(target.global_position+Vector3.UP*1.25,heavy)
 		if not duel:
 			announce("CONTACT!",p.display_name+" creates space",0.55)
 
@@ -330,7 +502,7 @@ func duel_step(delta: float) -> void:
 	if home_fighter==null or away_fighter==null:
 		rules.transition(FutsalRules.Phase.RESTART,1)
 		return
-	var move := FutsalControls.movement(hud.touch_move)
+	var move := player_movement()
 	home_fighter.drive(move,hud.down("sprint"),hud.down("guard"),delta)
 	ai_attack_timer-=delta
 	var gap: Vector3=flat(home_fighter.global_position-away_fighter.global_position)
@@ -397,26 +569,73 @@ func announce(title: String, description: String, duration: float) -> void:
 	status_time=duration
 
 func update_camera(delta: float) -> void:
-	var duel: bool = rules.phase==FutsalRules.Phase.DUEL
-	var celebration: bool = rules.phase==FutsalRules.Phase.CELEBRATION
-	var restarting: bool = rules.phase==FutsalRules.Phase.RESTART and home_fighter!=null
-	var target: Vector3 = Vector3.ZERO
-	var camera_offset := Vector3(0,20,20)
-	var zoom: float = 23.0
-	if duel or restarting:
-		target=(home_fighter.global_position+away_fighter.global_position)*0.5+Vector3.UP*0.8
-		camera_offset=Vector3(0,4.1,10.3)
-		zoom=7.6
-	elif celebration and scorer!=null:
-		target=scorer.global_position+Vector3.UP*0.85
-		camera_offset=Vector3(0,5.4,11)
-		zoom=9.0
-	else:
-		target=Vector3(clampf(ball.global_position.x*0.18,-2.1,2.1),0,0)
-	camera_center=camera_center.lerp(target,minf(1,delta*4.5))
-	camera.position=camera.position.lerp(target+camera_offset,minf(1,delta*4.5))
-	camera.size=lerpf(camera.size,zoom,minf(1,delta*4.0))
+	var blend: float = 1.0 if camera_snap else minf(1,delta*9)
+	camera_snap = false
+	if camera_mode == CameraMode.BROADCAST:
+		hud.camera_name = "BROADCAST"
+		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		camera.size = 23
+		var center := Vector3(clampf(ball.global_position.x*0.18,-2.1,2.1),0,0)
+		if rules.phase == FutsalRules.Phase.DUEL and home_fighter != null and away_fighter != null:
+			center = (home_fighter.global_position+away_fighter.global_position)*0.5+Vector3.UP*.8
+			camera.size = 7.6
+		camera.position = camera.position.lerp(center+Vector3(0,20,20) if camera.size>10 else center+Vector3(0,4.1,10.3),blend)
+		camera_center = center
+		camera.look_at(center,Vector3.UP)
+		return
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	hud.camera_name = "WATCH" if camera_mode == CameraMode.WATCH else "FOLLOW"
+	var focus: FutsalAthlete = players[watch_slot] if camera_mode == CameraMode.WATCH else selected
+	if focus == null: return
+	if not focus.visible and home_fighter != null: focus = home_fighter
+	if not focus.visible: focus = selected
+	var forward := Vector3(sin(camera_yaw),0,cos(camera_yaw))
+	var target := focus.global_position+Vector3.UP*1.22+forward*.85
+	var desired := focus.global_position-forward*3.65+forward.cross(Vector3.UP)*.52+Vector3.UP*1.95
+	if rules.phase == FutsalRules.Phase.DUEL and home_fighter != null and away_fighter != null:
+		var midpoint := (home_fighter.global_position+away_fighter.global_position)*.5
+		var axis := flat(away_fighter.global_position-home_fighter.global_position).normalized()
+		var side := axis.cross(Vector3.UP)
+		if side.dot(-forward)<0: side = -side
+		if side.length_squared()<.1: side = Vector3.BACK
+		desired = midpoint+side*4.1+Vector3.UP*2.05-axis*1.0
+		target = midpoint+Vector3.UP*1.12
+	desired.x = clampf(desired.x,-16.1,16.1)
+	desired.z = clampf(desired.z,-10.3,10.3)
+	camera.position = camera.position.lerp(desired,blend)
+	camera_center = camera_center.lerp(target,blend)
+	if camera_shake>0:
+		camera.position += Vector3(randf_range(-1,1),randf_range(-1,1),0)*camera_shake*.16
 	camera.look_at(camera_center,Vector3.UP)
+	for p in players:
+		var obscures := p!=focus and (p.global_position+Vector3.UP*.9).distance_to(camera.position)<1.65
+		p.visual.visible = not obscures
+		p.label.visible = not obscures
+
+func impact_effect(at: Vector3, heavy: bool) -> void:
+	var effect := Node3D.new()
+	add_child(effect)
+	effect.global_position = at
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color("#ffe28b") if heavy else Color("#ffb54d")
+	for i in range(8 if heavy else 5):
+		var shard := MeshInstance3D.new()
+		var mesh := SphereMesh.new()
+		mesh.radius = .035
+		mesh.height = .24 if heavy else .15
+		mesh.radial_segments = 6
+		mesh.rings = 3
+		shard.mesh = mesh
+		shard.material_override = material
+		effect.add_child(shard)
+		var angle := TAU*float(i)/(8 if heavy else 5)
+		var direction := Vector3(cos(angle),sin(angle),randf_range(-.5,.5)).normalized()
+		shard.position = direction*.12
+		shard.basis = Basis(Quaternion(Vector3.UP,direction))
+	var tween := effect.create_tween()
+	tween.tween_property(effect,"scale",Vector3.ONE*.15,.22).from(Vector3.ONE*2.0)
+	tween.tween_callback(effect.queue_free)
 
 func update_hud() -> void:
 	hud.score=rules.score
