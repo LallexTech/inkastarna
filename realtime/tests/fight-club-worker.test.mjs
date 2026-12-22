@@ -46,7 +46,7 @@ test("Worker synchronizes two authenticated 3D clients", {skip:!worker||!secret}
     await until(()=>again.state);
     assert.equal(again.state.players[again.state.slot].name,"alice");
     const invalid=new WebSocket(url,["inkastarna.fight.v1","fight-ticket."+ticket("eve","other")],{origin});
-    const rejected=await new Promise(resolve=>{invalid.on("unexpected-response",(_r,response)=>{response.resume();resolve(response.statusCode);});invalid.on("error",()=>{});});
+    const rejected=await new Promise(resolve=>{invalid.on("unexpected-response",(_r,response)=>{response.resume();invalid.terminate();resolve(response.statusCode);});invalid.on("error",()=>{});});
     assert.equal(rejected,401);
   }finally{for(const socket of sockets)socket.terminate();}
 });
