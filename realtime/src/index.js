@@ -25,7 +25,7 @@ export default {
         return new Response("WebSocket required", { status: 426 });
       const ticket = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",")
         .map(p => p.trim()).find(p => p.startsWith("fight-ticket."))?.slice("fight-ticket.".length);
-      const identity = await verifyTicket(ticket, env.GAME_TICKET_SECRET);
+      const identity = await verifyTicket(ticket, env.FIGHT_CLUB_TICKET_SECRET || env.GAME_TICKET_SECRET);
       if (!identity || identity.game !== "fight-club" || identity.roomId !== fight[1])
         return new Response("Invalid or expired ticket", { status: 401 });
       return env.FIGHT_CLUB_ROOMS.get(env.FIGHT_CLUB_ROOMS.idFromName(fight[1])).fetch(request);
@@ -70,7 +70,7 @@ export class FightClubRoom {
     await this.ready;
     const protocols=(request.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(p=>p.trim());
     const ticket=protocols.find(p=>p.startsWith("fight-ticket."))?.slice("fight-ticket.".length);
-    const identity=await verifyTicket(ticket,this.env.GAME_TICKET_SECRET);
+    const identity=await verifyTicket(ticket,this.env.FIGHT_CLUB_TICKET_SECRET || this.env.GAME_TICKET_SECRET);
     const room=new URL(request.url).pathname.match(/^\/fight-club\/room\/([A-HJ-NP-Z2-9]{6})\/ws$/)?.[1];
     if(!identity||identity.game!=="fight-club"||identity.roomId!==room)
       return new Response("Invalid ticket",{status:401});
