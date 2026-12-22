@@ -94,7 +94,7 @@ Existing /api/game-ticket uses short-lived HMAC signed room/character tokens, va
   guard timing, dodge windows and impact feedback.
 - Added private multiplayer rooms, signed game tickets and a separate
   authoritative Fight Club Durable Object. The existing 2D room protocol remains
-  separate. The lobby is at `/fight-club`.
+  separate. The lobby is at `/fight-club/lobby`.
 - The Web export and browser screenshots are in `public/fight-club` and
   `game-3d/screenshots`. Run the targeted asset and simulation tests with
   `node --test game-3d/tests/hero-assets.test.mjs realtime/tests/fight-club.test.mjs`.

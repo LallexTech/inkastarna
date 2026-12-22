@@ -40,7 +40,7 @@ export default function FightClubLobby({ ready }: { ready: boolean }) {
   }
   async function copyInvite() {
     try {
-      await navigator.clipboard.writeText(location.origin + "/fight-club/?room=" + code);
+      await navigator.clipboard.writeText(location.origin + "/fight-club/lobby?room=" + code);
       setCopied(true);
     } catch { setError("Dela rumskoden manuellt: " + code); }
   }
