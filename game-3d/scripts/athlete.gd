@@ -67,6 +67,11 @@ var grapple_time: float = 0.0
 var grapple_target: int = -1
 var grapple_by: int = -1
 var grapple_direction: Vector3 = Vector3.ZERO
+var grapple_count: int = 0
+var grapple_variant: String = "slam"
+var grapple_duration: float = 0
+var grapple_progress: float = 0
+var thrown_fall: bool = false
 var penalty: float = 0.0
 var stunned: float = 0.0
 var cooldown: float = 0.0
@@ -214,13 +219,20 @@ func update_reaction_pose(delta: float) -> void:
 	if visual == null: return
 	var fallen: float = 0
 	if down_time > 0:
-		fallen = smoothstep(0,.27,down_duration-down_time)*smoothstep(0,.48,down_time)
+		var entry := 1.0 if thrown_fall else smoothstep(0,.27,down_duration-down_time)
+		fallen = entry*smoothstep(0,.48,down_time)
 	var sway := minf(1,stunned/.3) if down_time <= 0 else 0.0
 	var blend := minf(1,delta*24)
 	var air_lean := .48 if jump_height > .22 and air_attack else (.12 if jump_height > 0 else 0.0)
-	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway)+air_lean,blend)
+	var throw_lean := 0.0
+	var lift := 0.0
+	if grapple_by>=0:
+		var arc := sin(clampf(grapple_progress,0,1)*PI)
+		throw_lean = (-1.35 if grapple_variant=="slam" else 1.1)*grapple_progress
+		lift = .65*arc if grapple_variant=="slam" else .13*arc
+	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway)+air_lean+throw_lean,blend)
 	visual.rotation.z = lerpf(visual.rotation.z,(-1 if hit_sequence%2==0 else 1)*.15*sway,blend)
-	visual.position.y = .06*fallen+jump_height
+	visual.position.y = .06*fallen+jump_height+lift
 
 func tick_reaction(delta: float, duel: bool = false) -> void:
 	var was_down := down_time > 0
@@ -239,7 +251,8 @@ func tick_reaction(delta: float, duel: bool = false) -> void:
 	update_reaction_pose(delta)
 
 func knock_down() -> void:
-	down_duration = 2.7
+	thrown_fall = false
+	down_duration = 5.4
 	down_time = down_duration
 	stunned = down_duration
 	balance = 0
@@ -250,6 +263,7 @@ func knock_down() -> void:
 	grapple_target = -1
 	grapple_by = -1
 	grapple_direction = Vector3.ZERO
+	grapple_progress = 0
 	blocking = false
 	hit_sequence += 1
 	action("hit",.22)
@@ -294,6 +308,8 @@ func reset_at(at: Vector3) -> void:
 	grapple_target = -1
 	grapple_by = -1
 	grapple_direction = Vector3.ZERO
+	grapple_progress = 0
+	thrown_fall = false
 	impulse = Vector3.ZERO
 	action_remaining = 0
 	blocking = false
@@ -330,10 +346,11 @@ func jump() -> void:
 	if jump_height > 0 or cooldown > 0 or stunned > 0 or down_time > 0 or stamina < 18:
 		return
 	stamina -= 18
-	jump_velocity = 5.4
+	jump_velocity = 9.6
 	jump_height = .01
 	air_attack = false
 	action_remaining = 0
+	play_clip("jump")
 
 func face_target(target: FutsalAthlete, delta: float) -> void:
 	var offset := target.global_position-global_position
@@ -342,12 +359,13 @@ func face_target(target: FutsalAthlete, delta: float) -> void:
 	facing = offset.normalized()
 	visual.rotation.y = lerp_angle(visual.rotation.y,atan2(facing.x,facing.z),minf(1,delta*18))
 
-func receive_throw(direction: Vector3) -> void:
+func receive_throw(direction: Vector3, variant: String) -> void:
 	health = maxf(0,health-30)
 	health_delay = 4
 	impulse += direction*6
-	fall_direction = 1
+	fall_direction = -1 if variant=="slam" else 1
 	knock_down()
+	thrown_fall = true
 
 func activate_boost() -> bool:
 	if ability_cooldown > 0:
@@ -385,7 +403,7 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 	blocking = wants_guard and guard_lock <= 0 and guard_energy > 0
 	guard_time = guard_time+delta if blocking and was_blocking else 0
 	if jump_height > 0:
-		jump_velocity -= 18*delta
+		jump_velocity -= 20*delta
 		jump_height = maxf(0,jump_height+jump_velocity*delta)
 		if jump_height <= 0:
 			jump_velocity = 0
@@ -426,6 +444,8 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 			play_clip("block")
 		elif stunned > 0:
 			play_clip("hit")
+		elif jump_height > 0:
+			play_clip("jump")
 		elif intent.length_squared() > 0.04:
 			play_clip("run")
 			if animation != null: animation.speed_scale = 1.35 if running else 1.0

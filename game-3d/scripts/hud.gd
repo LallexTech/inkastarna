@@ -32,6 +32,11 @@ var stick_id: int = -1
 var stick_center: Vector2
 var held: Dictionary = {}
 var pending: Dictionary = {}
+var world_touches: Dictionary = {}
+var gestures: Array[Dictionary] = []
+var menu_open: bool = false
+const HOLD_MS := 550
+const DRAG_DISTANCE := 18.0
 var font: Font = ThemeDB.fallback_font
 const DARK := Color("#122337")
 const GOLD := Color("#ffd477")
@@ -48,6 +53,9 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		held.clear()
 		pending.clear()
+		world_touches.clear()
+		gestures.clear()
+		menu_open = false
 		stick_id = -1
 		touch_move = Vector2.ZERO
 
@@ -56,66 +64,102 @@ func set_phase(next_phase: int) -> void:
 	phase = next_phase
 	held.clear()
 	pending.clear()
+	world_touches.clear()
+	gestures.clear()
+	menu_open = false
 	stick_id = -1
 	touch_move = Vector2.ZERO
 
 func button_specs() -> Array[Dictionary]:
-	var right: float = size.x-74
-	var bottom: float = size.y-78
+	var right: float = size.x-68
+	var bottom: float = size.y-72
 	var duel: bool = phase == FutsalRules.Phase.DUEL
 	var specs: Array[Dictionary] = [
-		{"id":"heavy","label":"KICK" if duel else "TACKLE","at":Vector2(right,bottom-88),"r":37.0},
-		{"id":"light","label":"PUNCH","at":Vector2(right-95,bottom-88),"r":35.0},
-		{"id":"guard","label":"BLOCK","at":Vector2(right-190,bottom-88),"r":35.0},
-		{"id":"dodge","label":"DODGE","at":Vector2(right-285,bottom-88),"r":34.0},
-		{"id":"jump","label":"JUMP","at":Vector2(right,bottom-176),"r":33.0},
-		{"id":"grab","label":"GRAB","at":Vector2(right-95,bottom-176),"r":33.0},
-		{"id":"target","label":"LOCK","at":Vector2(right-190,bottom-176),"r":32.0},
-		{"id":"sprint","label":"SPRINT","at":Vector2(right-285,bottom-176),"r":34.0},
-		{"id":"shoot" if not duel else "special","label":"SHOOT" if not duel else "SUPER","at":Vector2(right,bottom),"r":48.0},
-		{"id":"pass" if not duel else "camera","label":"PASS" if not duel else "CAM","at":Vector2(right-95,bottom),"r":37.0},
-		{"id":"switch" if not duel else "watch","label":"SWITCH" if not duel else "WATCH","at":Vector2(right-190,bottom),"r":35.0},
-		{"id":"special" if not duel else "quality","label":"SUPER" if not duel else "QUALITY","at":Vector2(right-285,bottom),"r":33.0},
-		{"id":"quality","label":"GFX","at":Vector2(size.x-46,size.y*0.30),"r":28.0}
+		{"id":"shoot" if not duel else "heavy","label":"SKOTT" if not duel else "SPARK","at":Vector2(right,bottom),"r":50.0},
+		{"id":"pass" if not duel else "light","label":"PASS" if not duel else "SLAG","at":Vector2(right-100,bottom),"r":38.0},
+		{"id":"jump","label":"HOPP","at":Vector2(right,bottom-108),"r":39.0},
+		{"id":"guard","label":"BLOCK","at":Vector2(right-99,bottom-99),"r":38.0},
+		{"id":"menu","label":"•••","at":Vector2(size.x-48,164),"r":30.0}
 	]
-	if duel: specs.remove_at(specs.size()-1)
+	if not duel:
+		specs.append({"id":"switch","label":"BYT","at":Vector2(right-192,bottom),"r":32.0})
+	if menu_open:
+		for i: int in range(5):
+			var id: String = ["dodge","special","camera","quality","target"][i]
+			var title: String = ["DUCKA","SUPER","KAMERA","GFX","SIKTA"][i]
+			specs.append({"id":id,"label":title,"at":Vector2(size.x-133,208+i*65),"r":28.0})
 	return specs
+
+func sprinting() -> bool:
+	return down("sprint") or (touch_seen and touch_move.length() > .88)
+
+func collect_holds() -> void:
+	var now := Time.get_ticks_msec()
+	for index: Variant in world_touches.keys():
+		var touch: Dictionary = world_touches[index]
+		if not touch["dragged"] and not touch["sent"] and now-int(touch["time"])>=HOLD_MS:
+			gestures.append({"position":touch["start"],"hold":true})
+			touch["sent"] = true
+			world_touches[index] = touch
+
+func take_gestures() -> Array[Dictionary]:
+	collect_holds()
+	var result := gestures.duplicate()
+	gestures.clear()
+	return result
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		touch_seen = true
-		if touch.pressed:
+		if touch.pressed and not touch.canceled:
 			if phase == FutsalRules.Phase.FINISHED:
 				pending["restart"] = true
 				return
-			if touch.position.x < size.x*0.35 and touch.position.y > size.y*0.40 and stick_id < 0:
+			var used := false
+			for button: Dictionary in button_specs():
+				if touch.position.distance_to(button["at"]) < float(button["r"])+8:
+					var id: String = button["id"]
+					if id == "menu":
+						menu_open = not menu_open
+					else:
+						held[touch.index] = id
+						if id != "guard": pending[id] = true
+						if menu_open: menu_open = false
+					used = true
+					break
+			if used: return
+			if menu_open:
+				menu_open = false
+				return
+			if touch.position.x < 220 and touch.position.y > size.y-220 and stick_id < 0:
 				stick_id = touch.index
 				stick_center = touch.position
 				touch_move = Vector2.ZERO
-			else:
-				var used: bool = false
-				for button: Dictionary in button_specs():
-					if touch.position.distance_to(button["at"]) < float(button["r"])+9:
-						var id: String = button["id"]
-						held[touch.index] = id
-						pending[id] = true
-						used = true
-						break
-				if not used and touch.position.x > size.x*0.35 and touch.position.y < size.y*0.60:
-					orbit_id = touch.index
+			elif touch.position.y > 125:
+				world_touches[touch.index] = {"start":touch.position,"last":touch.position,"time":Time.get_ticks_msec(),"dragged":false,"sent":false}
 		else:
 			if touch.index == stick_id:
 				stick_id = -1
 				touch_move = Vector2.ZERO
 			held.erase(touch.index)
-			if orbit_id == touch.index: orbit_id = -1
+			if world_touches.has(touch.index):
+				var tracked: Dictionary = world_touches[touch.index]
+				if not touch.canceled and not tracked["dragged"] and not tracked["sent"]:
+					gestures.append({"position":tracked["start"],"hold":Time.get_ticks_msec()-int(tracked["time"])>=HOLD_MS})
+				world_touches.erase(touch.index)
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == stick_id:
 			touch_move = ((drag.position-stick_center)/65.0).limit_length(1.0)
-		elif drag.index == orbit_id:
-			camera_drag += drag.relative.x * 0.006
+		elif world_touches.has(drag.index):
+			var tracked: Dictionary = world_touches[drag.index]
+			if not tracked["sent"] and (tracked["dragged"] or drag.position.distance_to(tracked["start"]) > DRAG_DISTANCE):
+				var last: Vector2 = tracked["last"] if tracked["dragged"] else tracked["start"]
+				camera_drag += (drag.position.x-last.x)*.006
+				tracked["dragged"] = true
+			tracked["last"] = drag.position
+			world_touches[drag.index] = tracked
 
 func pressed(action: String) -> bool:
 	var tap: bool = pending.has(action)
@@ -194,6 +238,7 @@ func _draw() -> void:
 			draw_circle(at,rad,Color(0.94,0.69,0.27,0.87) if id in ["shoot","heavy"] else Color(0.08,0.15,0.23,0.84))
 			draw_arc(at,rad,0,TAU,40,Color("#c1d0df"),2,true)
 			text_at(spec["label"],at+Vector2(-rad,5),rad*2,15,DARK if id in ["shoot","heavy"] else LIGHT)
+		text_at("Tryck på rival · håll för kast · dra för kamera",Vector2(cx-225,size.y-18),450,16,LIGHT)
 	else:
 		panel(Rect2(cx-410,size.y-52,820,34),Color(0.055,0.10,0.16,0.90))
 		var help: String = "WASD Move · J/K Fight · L Block · H Jump · U Grab · T Lock · E Dodge" if duel else "WASD Move · SPACE Shoot · F Pass · J/K Fight · L Block · H Jump · U Grab · T Lock · TAB Switch"

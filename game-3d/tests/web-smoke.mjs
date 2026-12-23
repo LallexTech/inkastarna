@@ -74,6 +74,22 @@ try {
  const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  await mobile.goto('http://127.0.0.1:'+server.address().port+'/?smoke=1');
  await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.players===10,{},{timeout:90000});
+ const canvas=await mobile.locator('canvas').boundingBox();
+ const screenPoint=async()=>{
+   await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.touchPoints.some(p=>p.x>240&&p.x<940&&p.y>135&&p.y<480),{},{timeout:30000});
+   const points=await mobile.evaluate(()=>window.__inkastarnaSmoke.touchPoints);
+   const p=points.find(p=>p.x>240&&p.x<940&&p.y>135&&p.y<480);
+   return {x:canvas.x+p.x/1280*canvas.width,y:canvas.y+p.y/720*canvas.height};
+ };
+ let point=await screenPoint();
+ await mobile.touchscreen.tap(point.x,point.y);
+ await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastGesture==='tap'&&window.__inkastarnaSmoke?.target>=0,{},{timeout:15000});
+ point=await screenPoint();
+ const cdp=await mobile.context().newCDPSession(mobile);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
+ await mobile.waitForTimeout(800);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastGesture==='hold',{},{timeout:15000});
  await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.clock<176,{},{timeout:30000});
  const mobileBefore=await mobile.evaluate(()=>window.__inkastarnaSmoke.selected);
  // The 1280x720 game canvas scales to 693.3x390 in this landscape viewport.

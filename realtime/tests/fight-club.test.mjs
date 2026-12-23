@@ -129,8 +129,8 @@ test("match hits reduce health, stagger and knock down at zero before recovery",
   hit();
   assert.equal(b.downTime,0);
   hit();hit();
-  assert.ok(b.hp===0&&b.downTime>=2.65&&b.clip==="fall");
-  for(let i=0;i<55;i++)stepMatch(game);
+  assert.ok(b.hp===0&&b.downTime>=5.35&&b.clip==="fall");
+  for(let i=0;i<110;i++)stepMatch(game);
   assert.equal(b.downTime,0);
   assert.equal(b.hp,100);
   assert.ok(b.balance>=65);
@@ -194,11 +194,41 @@ test("a close grab holds both players, throws and preserves remaining health on 
   const {game,a,b}=combatPair();
   send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
   assert.equal(a.grappleTarget,5);assert.equal(b.grappleBy,0);
-  assert.equal(b.clip,"grabbed");
+  assert.equal(b.clip,"slammed");assert.equal(a.clip,"slam");
   const x=b.x;
-  for(let i=0;i<20;i++){send(game,"b",{x:1,heavy:true});stepMatch(game);}
-  assert.ok(b.downTime>2.5&&b.hp===70&&b.clip==="fall");
+  for(let i=0;i<25;i++){send(game,"b",{x:1,heavy:true});stepMatch(game);}
+  assert.ok(b.downTime>5.1&&b.hp===70&&b.clip==="fall");
   assert.equal(b.grappleBy,-1);assert.ok(b.x>=x-.1);
-  for(let i=0;i<55;i++){send(game,"b",{});stepMatch(game);}
+  for(let i=0;i<110;i++){send(game,"b",{});stepMatch(game);}
   assert.equal(b.downTime,0);assert.equal(b.hp,70);
+});
+
+test("successive grabs alternate throws and publish their animation progress",()=>{
+  const {game,a,b}=combatPair();
+  send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
+  for(let i=0;i<24;i++)stepMatch(game);
+  assert.equal(b.thrownFall,true);
+  for(let i=0;i<110;i++)stepMatch(game);
+  Object.assign(a,{x:-.65,z:0,fx:1,fz:0,cooldown:0});
+  Object.assign(b,{x:.65,z:0,fx:-1,fz:0});
+  send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
+  assert.equal(a.clip,"trip");assert.equal(b.clip,"tripped");
+  stepMatch(game);
+  const rival=snapshot(game,0).players[5];
+  assert.equal(rival.grappleVariant,"trip");assert.ok(rival.grappleProgress>0);
+  for(let i=0;i<20;i++)stepMatch(game);
+  assert.ok(b.downTime>5.1&&b.thrownFall);
+});
+
+test("a high jump clears another player while ground contacts still apply",async()=>{
+  const {resolvePlayerContacts}=await import("../src/fight-club-simulation.js");
+  const {game,a,b}=combatPair();
+  send(game,"a",{jump:true});stepMatch(game);
+  for(let i=0;i<8;i++)stepMatch(game);
+  assert.ok(a.jumpHeight>1.55);
+  Object.assign(a,{x:0,z:0});Object.assign(b,{x:0,z:0});
+  resolvePlayerContacts(game);
+  assert.equal(a.x,b.x);assert.equal(a.z,b.z);
+  a.jumpHeight=0;resolvePlayerContacts(game);
+  assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>0);
 });
