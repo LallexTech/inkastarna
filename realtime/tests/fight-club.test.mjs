@@ -244,6 +244,20 @@ test("air toss and trip use distinct paired clips and knockdowns",()=>{
   }
 });
 
+test("air toss carries the opponent through a shared throw trajectory",()=>{
+  const {game,a,b}=combatPair();a.grappleCount=2;
+  send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
+  for(let i=0;i<9;i++)stepMatch(game);
+  assert.equal(a.grappleVariant,"toss");
+  const start=b.x;
+  for(let i=0;i<13;i++)stepMatch(game);
+  assert.equal(b.grappleBy,a.slot);assert.ok(b.x>start+.4);
+  const progress=snapshot(game,0).players[5].grappleProgress;
+  assert.ok(progress>.4&&progress<.8);
+  for(let i=0;i<20&&b.downTime===0;i++)stepMatch(game);
+  assert.ok(b.downTime>5.3&&b.x>start+1.8);
+});
+
 test("touch actions select the intended strike, shot and teammate",()=>{
   const {game,a,b}=combatPair();
   send(game,"a",{headbutt:true,targetSlot:5});stepMatch(game);

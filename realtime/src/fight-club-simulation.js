@@ -11,6 +11,7 @@ function modelFor(identity) {
   return models.includes(name)?name:null;
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t);};
 const length=(x,z)=>Math.hypot(x,z);
 const unit=(x,z)=>{const n=length(x,z);return n>0.0001?[x/n,z/n]:[0,0];};
 const actions=["light","heavy","fightHeavy","headbutt","touchLeg","dodge","jump","grab","shoot","pass","special","switch"];
@@ -30,6 +31,7 @@ export function resolvePlayerContacts(game, previous=[]) {
   const active=game.players.filter(p=>p.penalty<=0&&(!duel||p.slot===game.scorer||p.slot===game.challenger));
   for(let pass=0;pass<3;pass++)for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++){
     const a=active[i],b=active[j],r=playerRadius(a)+playerRadius(b);
+    if(a.grappleTarget===b.slot||b.grappleTarget===a.slot)continue;
     if(Math.abs((a.jumpHeight??0)-(b.jumpHeight??0))>1.55)continue;
     const dx=b.x-a.x,dz=b.z-a.z,d=length(dx,dz);let nx=0,nz=0,overlap=0;
     if(pass===0&&previous[a.slot]&&previous[b.slot]){
@@ -87,6 +89,9 @@ export function hydrateMatch(game) {
     p.grappleCount??=0;p.grappleVariant??="slam";p.grappleDuration??=0;
     p.grabPrepareTime??=0;p.grabPrepareTarget??=-1;
     p.strikeCount??=0;p.headbuttCount??=0;
+    p.grappleOriginX??=p.x;p.grappleOriginZ??=p.z;
+    const victim=game.players[p.grappleTarget];
+    p.grappleVictimX??=victim?.x??p.x;p.grappleVictimZ??=victim?.z??p.z;
     p.thrownFall??=false;
   }
   return game;
@@ -153,12 +158,24 @@ function commitGrab(p,target,duel) {
   }
   const approach=Math.max(0,d-playerRadius(p)-playerRadius(target)-.10);
   p.x+=ux*approach;p.z+=uz*approach;bounded(p,duel);
-  const variant=["slam","nelson","toss","trip"][p.grappleCount++%4],duration=variant==="toss"?1.35:variant==="trip"?.95:1.15;
+  const variant=["slam","nelson","toss","trip","toss"][p.grappleCount++%5],duration=variant==="toss"?1.35:variant==="trip"?.95:1.15;
   p.grappleTime=duration;p.grappleDuration=duration;p.grappleVariant=variant;
   p.grappleTarget=target.slot;p.grappleX=ux;p.grappleZ=uz;
+  p.grappleOriginX=p.x;p.grappleOriginZ=p.z;p.grappleVictimX=target.x;p.grappleVictimZ=target.z;
   p.fx=ux;p.fz=uz;target.fx=ux;target.fz=uz;target.grappleBy=p.slot;
   p.guard=false;target.guard=false;target.vx=0;target.vz=0;
   clip(p,variant,duration);clip(target,{slam:"slammed",nelson:"nelsoned",toss:"tossed",trip:"tripped"}[variant],duration);
+}
+function moveGrabPair(p,target,progress,duel) {
+  const windup=Math.sin(Math.PI*clamp(progress/.38,0,1)),travel=smooth(.18,.98,progress);
+  let advance=1.15,lateral=.25,step=.08*windup;
+  if(p.grappleVariant==="nelson"){advance=.75;lateral=.70;step=-.12*travel;}
+  if(p.grappleVariant==="toss"){advance=2.10;lateral=.18;step=.10*windup-.18*travel;}
+  if(p.grappleVariant==="trip"){advance=.65;lateral=.80;step=-.22*travel;}
+  p.x=p.grappleOriginX+p.grappleX*step;p.z=p.grappleOriginZ+p.grappleZ*step;
+  target.x=p.grappleVictimX+(p.grappleX*advance-p.grappleZ*lateral)*travel;
+  target.z=p.grappleVictimZ+(p.grappleZ*advance+p.grappleX*lateral)*travel;
+  bounded(p,duel);bounded(target,duel);
 }
 function tickGrabs(game,dt) {
   for(const p of game.players){
@@ -171,8 +188,9 @@ function tickGrabs(game,dt) {
   for(const p of game.players){
     if(p.grappleTarget<0)continue;
     p.grappleTime=Math.max(0,p.grappleTime-dt);
-    if(p.grappleTime>0)continue;
     const target=game.players[p.grappleTarget];
+    if(target&&target.grappleBy===p.slot)moveGrabPair(p,target,1-p.grappleTime/Math.max(.01,p.grappleDuration),game.phase===2);
+    if(p.grappleTime>0)continue;
     if(target&&target.grappleBy===p.slot){
       target.grappleBy=-1;target.hp=Math.max(0,target.hp-30);target.hpDelay=4;
       target.downTime=DOWN_SECONDS;target.downDuration=DOWN_SECONDS;target.stun=DOWN_SECONDS;

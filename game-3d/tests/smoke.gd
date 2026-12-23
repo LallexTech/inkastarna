@@ -102,6 +102,19 @@ func run() -> void:
 	check(second.down_time > 5.3 and second.health == 70,"Throw knocks down and deals damage")
 	second.tick_reaction(5.41)
 	check(second.down_time == 0 and second.health == 70,"Throw recovery retains remaining health")
+	first.reset_at(Vector3(-.65,0,0))
+	second.reset_at(Vector3(.65,0,0))
+	first.facing = Vector3.RIGHT
+	first.grapple_count = 2
+	check(game.begin_grab(first,second),"Air grab starts")
+	game.tick_grapples(.4)
+	check(first.grapple_variant == "toss","Air toss selected")
+	var toss_start := second.global_position
+	game.tick_grapples(.35)
+	second.update_reaction_pose(.1)
+	check(second.global_position.x > toss_start.x+.4 and second.visual.position.y > 1,"Air toss lifts and moves the opponent")
+	game.tick_grapples(.7)
+	check(second.down_time > 5.3,"Air toss ends in a knockdown")
 	game.locked_target = null
 	first.reset_at(first.home)
 	second.reset_at(second.home)

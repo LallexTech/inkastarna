@@ -302,13 +302,16 @@ func commit_grab(p: FutsalAthlete, target: FutsalAthlete) -> void:
 	if direction.length_squared()<.001: direction = p.facing
 	var approach := maxf(0,offset.length()-p.contact_radius()-target.contact_radius()-.10)
 	p.global_position += direction*approach
-	var variant: String = ["slam","nelson","toss","trip"][p.grapple_count%4]
+	var variant: String = ["slam","nelson","toss","trip","toss"][p.grapple_count%5]
 	p.grapple_count += 1
 	p.grapple_variant = variant
 	p.grapple_duration = 1.35 if variant=="toss" else (1.15 if variant in ["slam","nelson"] else .95)
 	p.grapple_time = p.grapple_duration
 	p.grapple_target = target.slot
 	p.grapple_direction = direction
+	p.grapple_origin = p.global_position
+	p.grapple_victim_origin = target.global_position
+	p.grapple_progress = 0
 	p.facing = direction
 	target.facing = direction
 	p.visual.rotation.y = atan2(direction.x,direction.z)
@@ -323,6 +326,33 @@ func commit_grab(p: FutsalAthlete, target: FutsalAthlete) -> void:
 	var victim_clip: String = {"slam":"slammed","nelson":"nelsoned","toss":"tossed","trip":"tripped"}[variant]
 	target.action(victim_clip,p.grapple_duration)
 
+func move_grapple_pair(p: FutsalAthlete, target: FutsalAthlete, progress: float) -> void:
+	var direction := p.grapple_direction
+	var side := direction.cross(Vector3.UP)
+	var windup := sin(PI*clampf(progress/.38,0,1))
+	var travel := smoothstep(.18,.98,progress)
+	var advance := 1.15
+	var lateral := .25
+	var step := .08*windup
+	match p.grapple_variant:
+		"nelson":
+			advance = .75
+			lateral = .70
+			step = -.12*travel
+		"toss":
+			advance = 2.10
+			lateral = .18
+			step = .10*windup-.18*travel
+		"trip":
+			advance = .65
+			lateral = .80
+			step = -.22*travel
+	p.global_position = p.grapple_origin+direction*step
+	target.global_position = p.grapple_victim_origin+(direction*advance+side*lateral)*travel
+	var duel := rules.phase==FutsalRules.Phase.DUEL
+	FutsalContacts.constrain(p,Vector2(p.global_position.x,p.global_position.z),duel)
+	FutsalContacts.constrain(target,Vector2(target.global_position.x,target.global_position.z),duel)
+
 func tick_grapples(delta: float) -> void:
 	for p in players:
 		if p.grab_prepare_target<0: continue
@@ -336,7 +366,9 @@ func tick_grapples(delta: float) -> void:
 		if p.grapple_target<0: continue
 		p.grapple_time = maxf(0,p.grapple_time-delta)
 		var target := players[p.grapple_target]
-		target.grapple_progress = 1-p.grapple_time/maxf(.01,p.grapple_duration)
+		p.grapple_progress = 1-p.grapple_time/maxf(.01,p.grapple_duration)
+		target.grapple_progress = p.grapple_progress
+		if target.grapple_by==p.slot: move_grapple_pair(p,target,p.grapple_progress)
 		if p.grapple_time>0: continue
 		if target.grapple_by==p.slot:
 			target.grapple_by = -1
@@ -344,6 +376,7 @@ func tick_grapples(delta: float) -> void:
 			impact_effect(target.global_position+Vector3.UP*.6,true)
 			audio.play_sound("hit")
 		p.grapple_target = -1
+		p.grapple_progress = 0
 		p.action_remaining = 0
 
 func attack_target(p: FutsalAthlete, duel: bool) -> FutsalAthlete:
