@@ -123,7 +123,8 @@ function addGrappleAnimations(doc,joints,buffer,idleTracks) {
 // Original paired throws and aerial poses on the shared character rig.
 function addMobileCombatAnimations(doc,joints,buffer,idleTracks) {
   const nodes=new Map(joints.map(n=>[n.getName(),n]));
-  const durations={jump:.96,jumpkick:.55,slam:1.15,slammed:1.15,trip:.95,tripped:.95};
+  const durations={jump:.96,jumpkick:.55,slam:1.15,slammed:1.15,trip:.95,tripped:.95,
+    headbutt:.55,headbutt_turn:.55,uppercut:.4,backfist:.4,nelson:1.15,nelsoned:1.15,toss:1.35,tossed:1.35};
   const stages=[0,.16,.34,.55,.75,.9,1];
   const clamp=x=>Math.max(0,Math.min(1,x));
   const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
@@ -156,29 +157,46 @@ function addMobileCombatAnimations(doc,joints,buffer,idleTracks) {
     }
     for(let f=0;f<stages.length;f++) {
       const t=stages[f],arc=Math.sin(t*Math.PI);
-      const slam=name==='slam'||name==='slammed', victim=name==='slammed'||name==='tripped';
+      const slam=name==='slam'||name==='slammed', victim=['slammed','tripped','nelsoned','tossed'].includes(name);
       const aerial=name==='jump'||name==='jumpkick';
-      const lean=aerial?(name==='jump'?[.2,.45,.12,0,.1,.4,.2][f]:[.1,.2,.4,.55,.5,.25,.1][f]):
+      const strike=['headbutt','headbutt_turn','uppercut','backfist'].includes(name);
+      const lean=name.startsWith('headbutt')?[0,-.25,.25,.8,.42,.08,0][f]:strike?.25*arc:
+        aerial?(name==='jump'?[.2,.45,.12,0,.1,.4,.2][f]:[.1,.2,.4,.55,.5,.25,.1][f]):
         victim?(slam?-.35*arc:.45*arc):(slam?.65*clamp((t-.45)*2):.28*arc);
       const spine=nodes.get('spine_02');
       setWorld(tracks,spine,f,multiply([Math.sin(lean/2),0,0,Math.cos(lean/2)],worldAt(tracks,spine,f)));
+      if(name.startsWith('headbutt')) {
+        const head=nodes.get('Head'), angle=.35*arc;
+        setWorld(tracks,head,f,multiply([Math.sin(angle/2),0,0,Math.cos(angle/2)],worldAt(tracks,head,f)));
+        if(name==='headbutt_turn') {
+          const angle=.8*arc;
+          setWorld(tracks,spine,f,multiply([0,Math.sin(angle/2),0,Math.cos(angle/2)],worldAt(tracks,spine,f)));
+        }
+      }
       for(const [side,s] of [['l',1],['r',-1]]) {
         let upper,lower,thigh,calf;
-        if(aerial) {
+        if(strike) {
+          const raised=name==='uppercut'&&side==='l', sweeping=name==='backfist'&&side==='r';
+          upper=mix([s*.10,-.22,.12],raised?[s*.06,.20,.25]:sweeping?[s*.30,.02,.08]:[s*.12,-.12,.10],arc);
+          lower=mix([-s*.02,.17,.19],raised?[-s*.03,.25,.08]:sweeping?[s*.20,.04,.05]:[s*.02,.16,.15],arc);
+          thigh=mix([s*.02,-.40,0],[s*.06,-.34,.08],arc);
+          calf=mix([0,-.38,0],[0,-.35,-.10],arc);
+        } else if(aerial) {
           upper=mix([s*.10,-.22,.12],[s*.17,-.05,-.10],arc*.8);
           lower=mix([-s*.02,.17,.19],[s*.02,.12,.16],arc);
           const kick=name==='jumpkick'&&side==='l';
           thigh=mix([s*.02,-.40,0],[s*.04,kick?-.02:-.15,kick?.40:.32],arc);
           calf=mix([0,-.38,0],[0,kick?-.36:-.18,kick?.13:-.27],arc);
         } else if(victim) {
-          upper=mix([s*.10,-.22,.12],[s*.28,.04,-.10],arc);
+          upper=mix([s*.10,-.22,.12],name==='tossed'?[s*.23,.17,.10]:[s*.28,.04,-.10],arc);
           lower=mix([-s*.02,.17,.19],[s*.10,.12,-.14],arc);
           thigh=mix([s*.02,-.40,0],[s*.06,-.23,slam?-.20:.20],arc);
           calf=mix([0,-.38,0],[0,-.26,-.20],arc);
         } else {
           const reach=clamp(t*3)*clamp((1.12-t)*3);
-          upper=mix([s*.10,-.22,.12],[s*.08,slam?-.04:-.12,.28],reach);
-          lower=mix([-s*.02,.17,.19],[-s*.05,slam?.16:.05,.26],reach);
+          const reachUp=name==='toss', halfNelson=name==='nelson'&&side==='l';
+          upper=mix([s*.10,-.22,.12],reachUp?[s*.08,.20,.19]:halfNelson?[s*.15,.12,.08]:[s*.08,slam?-.04:-.12,.28],reach);
+          lower=mix([-s*.02,.17,.19],halfNelson?[-s*.12,.21,-.12]:reachUp?[0,.25,.10]:[-s*.05,slam?.16:.05,.26],reach);
           const sweep=!slam&&side==='l';
           thigh=mix([s*.02,-.40,0],[s*.30,-.24,sweep?.16:-.06],arc);
           calf=mix([0,-.38,0],[0,-.34,sweep?.08:-.14],arc);

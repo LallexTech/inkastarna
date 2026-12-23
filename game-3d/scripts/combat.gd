@@ -1,18 +1,23 @@
 class_name FutsalCombat
 extends RefCounted
 
-static func attack(attacker: FutsalAthlete, target: FutsalAthlete, heavy: bool, _duel: bool) -> bool:
-	if attacker.cooldown > 0 or attacker.stunned > 0 or attacker.penalty > 0 or attacker.down_time > 0 or attacker.grapple_by>=0 or attacker.grapple_target>=0:
+static func attack(attacker: FutsalAthlete, target: FutsalAthlete, heavy: bool, _duel: bool, style: String = "") -> bool:
+	if attacker.cooldown > 0 or attacker.stunned > 0 or attacker.penalty > 0 or attacker.down_time > 0 or attacker.grapple_by>=0 or attacker.grapple_target>=0 or attacker.grab_prepare_target>=0:
 		return false
 	if attacker.stamina < (14.0 if heavy else 5.0):
 		return false
 	attacker.stamina -= 14.0 if heavy else 5.0
 	attacker.cooldown = 0.78 if heavy else 0.38
 	attacker.combo = mini(attacker.combo+1,3)
+	attacker.strike_count += 1
 	attacker.combo_time = 1.1
-	var air_kick := heavy and attacker.jump_height > .22 and not attacker.air_attack
+	var air_kick := heavy and style!="headbutt" and attacker.jump_height > .22 and not attacker.air_attack
 	if air_kick: attacker.air_attack = true
-	var move: String = "jumpkick" if air_kick else ("kick" if heavy else ("hook" if attacker.combo%2==0 else "punch"))
+	var punches := ["punch","hook","uppercut","backfist"]
+	var move: String = "headbutt" if style=="headbutt" else ("jumpkick" if air_kick else ("kick" if heavy else punches[(attacker.strike_count-1)%4]))
+	if style=="headbutt":
+		attacker.headbutt_count += 1
+		if attacker.headbutt_count%2==0: move = "headbutt_turn"
 	attacker.action(move,0.55 if heavy else 0.40)
 	if target == null or target.penalty > 0 or target.down_time > 0 or target.grapple_by >= 0 or target.grapple_target >= 0 or attacker.team == target.team:
 		return false

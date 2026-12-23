@@ -124,3 +124,9 @@ Existing /api/game-ticket uses short-lived HMAC signed room/character tokens, va
 - Mobile uses a movement stick, action buttons and touch gestures. Tap a rival to target and attack, tap repeatedly for heavier hits, hold near a rival to throw, and drag to rotate the camera. Pushing the stick outward sprints.
 - Blocking drains a separate meter. Front-facing blocks reduce damage, while exhaustion temporarily prevents blocking.
 - The authoritative multiplayer simulation validates target selection, jumps, throws and guard energy.
+
+## Touch actions and counterplay
+
+- Tap the controlled athlete's legs to kick or shoot a nearby ball, and tap the upper body for alternating headbutts and punches. Tap a teammate to pass to that player.
+- Hold the controlled athlete to attempt a grab when a rival enters range. Grabs have a 0.4-second preparation window and can be blocked with the shield. Throws alternate between slam, half nelson, airborne toss and trip.
+- Touch gestures, targeted passes and grab counters are validated by the authoritative simulation. The mobile HUD shows the action zones and an incoming-grab warning.

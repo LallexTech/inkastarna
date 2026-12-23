@@ -78,14 +78,16 @@ export default function FightClubLobby({ ready }: { ready: boolean }) {
       <summary>Strid och kontroller</summary>
       <dl>
         <div><dt>J / K</dt><dd>Slag och spark</dd></div>
+        <div><dt>N</dt><dd>Skallning</dd></div>
         <div><dt>H + K</dt><dd>Hoppa och tryck K i luften för hoppspark</dd></div>
         <div><dt>U</dt><dd>Greppa och kasta en motståndare på nära håll</dd></div>
         <div><dt>T</dt><dd>Lås eller släpp målet</dd></div>
         <div><dt>Håll L</dt><dd>Blockera framifrån. Blockeringen tröttar ut spelaren.</dd></div>
         <div><dt>E</dt><dd>Ducka</dd></div>
       </dl>
-      <p>På mobil styr du med spaken. Tryck på en rival för att sikta och slå, och tryck flera gånger för en kraftigare träff. Håll på skärmen nära en rival för att greppa och kasta. Dra över skärmen för att vrida kameran. För spaken utåt för att springa.</p>
-      <p>Tryck på HOPP och sedan på rivalen i luften för en hoppspark. Kast växlar mellan bodyslam och bensvep. En nedslagen spelare ligger i ungefär 5,4 sekunder.</p>
+      <p>På mobil styr du med spaken. Tryck på din spelares ben för att sparka eller skjuta med bollen. Tryck på överkroppen för skallningar och slag. Tryck på en medspelare för att passa. Håll på din spelare för att greppa när en rival kommer nära.</p>
+      <p>Tryck på skölden när ett grepp varnas för att blockera. Dra över skärmen för att vrida kameran och för spaken utåt för att springa. Du kan också sikta och slå genom att trycka på en rival.</p>
+      <p>Tryck på HOPP och sedan på din spelares ben i luften för en hoppspark. Kast växlar mellan bodyslam, halvnelson, luftkast och bensvep. En nedslagen spelare ligger i ungefär 5,4 sekunder.</p>
     </details>
     <a className={styles.back} href="/">Tillbaka till Inkastarna</a>
   </main>;

@@ -38,7 +38,7 @@ func run() -> void:
 			if head >= 0:
 				check(skeleton.get_bone_pose_scale(head).is_equal_approx(FutsalAthlete.FACE_DIMENSIONS[p.model_id]),"Face proportions: "+p.model_id)
 		if p.animation != null:
-			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall","slam","slammed","trip","tripped","jump","jumpkick"]:
+			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall","slam","slammed","trip","tripped","jump","jumpkick","headbutt","headbutt_turn","uppercut","backfist","nelson","nelsoned","toss","tossed"]:
 				check(p.animation.has_animation(clip),"Imported clip: "+p.model_id+"/"+clip)
 	# Exercise real match state transitions and combat.
 	# Resolve overlap and fast crossings using the same body sizes as the server.
@@ -94,6 +94,8 @@ func run() -> void:
 	second.health = 100
 	first.facing = Vector3.RIGHT
 	check(game.begin_grab(first,second),"Close grab starts")
+	check(first.grab_prepare_target == second.slot and first.grab_prepare_time <= .4,"Grab has a block window")
+	game.tick_grapples(.4)
 	check(first.grapple_target == second.slot and second.grapple_by == first.slot,"Both fighters are held")
 	check(first.grapple_variant == "slam","First throw uses a slam")
 	game.tick_grapples(1.15)
