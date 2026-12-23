@@ -108,7 +108,11 @@ export class FightClubRoom {
       const id=socket.deserializeAttachment()?.playerId;
       const slot=this.game.players.find(p=>p.owner===id)?.slot;
       if(slot===undefined)continue;
-      try{state.slot=slot;socket.send(JSON.stringify(state));}catch{}
+      try{
+        state.slot=slot;
+        state.targetSlot=this.game.players[slot].lockSlot??-1;
+        socket.send(JSON.stringify(state));
+      }catch{}
     }
   }
   async webSocketMessage(socket,message) {

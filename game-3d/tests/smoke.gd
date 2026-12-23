@@ -38,7 +38,7 @@ func run() -> void:
 			if head >= 0:
 				check(skeleton.get_bone_pose_scale(head).is_equal_approx(FutsalAthlete.FACE_DIMENSIONS[p.model_id]),"Face proportions: "+p.model_id)
 		if p.animation != null:
-			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall"]:
+			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall","grapple","grabbed"]:
 				check(p.animation.has_animation(clip),"Imported clip: "+p.model_id+"/"+clip)
 	# Exercise real match state transitions and combat.
 	# Resolve overlap and fast crossings using the same body sizes as the server.
@@ -54,15 +54,55 @@ func run() -> void:
 	check(first.global_position.distance_to(second.global_position) >= first.contact_radius()+second.contact_radius()-.001,"Bodies stay apart")
 	first.reset_at(first.home)
 	second.reset_at(second.home)
-	second.receive_hit(0,Vector3.RIGHT*8,true)
-	check(second.stunned > 0 and second.balance < 100,"Hit causes stagger")
-	second.receive_hit(0,Vector3.RIGHT*8,true)
-	check(second.down_time > 1,"Repeated hits cause knockdown")
+	second.receive_hit(30,Vector3.RIGHT*8,true)
+	check(second.stunned > 0 and second.health == 70 and second.balance < 100,"Hit causes stagger and reduces health")
+	second.receive_hit(40,Vector3.RIGHT*8,true)
+	check(second.down_time == 0,"Health remains before knockdown")
+	second.receive_hit(30,Vector3.RIGHT*8,true)
+	check(is_equal_approx(second.down_time,2.7),"Zero health causes a longer knockdown")
 	second.tick_reaction(.35)
 	check(absf(second.visual.rotation.x)>1,"Knockdown has a visible pose")
-	second.tick_reaction(1.1)
+	second.tick_reaction(2.4)
 	check(second.down_time == 0 and absf(second.visual.rotation.x)<.01,"Player gets back up")
 	second.reset_at(second.home)
+	second.health = 100
+	first.reset_at(Vector3(-.65,0,0))
+	second.reset_at(Vector3(.65,0,0))
+	first.facing = Vector3.RIGHT
+	second.facing = Vector3.LEFT
+	second.blocking = true
+	second.guard_time = .3
+	check(FutsalCombat.attack(first,second,true,false),"Guarded hit lands")
+	check(second.health > 90 and second.guard_energy < 100,"Guard absorbs damage and consumes energy")
+	first.reset_at(Vector3(-.65,0,0))
+	for i in range(40): first.drive(Vector3.ZERO,false,true,.1)
+	check(first.guard_energy <= 0 and first.guard_lock > 0 and not first.blocking,"Held guard becomes exhausted")
+	for i in range(35): first.drive(Vector3.ZERO,false,false,.1)
+	check(first.guard_energy > 50 and first.guard_lock == 0,"Guard recovers after release")
+	first.reset_at(Vector3(-.65,0,0))
+	second.reset_at(Vector3(.65,0,0))
+	second.health = 100
+	first.facing = Vector3.RIGHT
+	game.locked_target = second
+	check(game.attack_target(first,false) == second,"Target lock selects the rival")
+	first.jump()
+	first.drive(Vector3.ZERO,false,false,.15)
+	check(first.jump_height > .22,"Jump rises")
+	check(FutsalCombat.attack(first,second,true,false) and first.air_attack,"Airborne heavy attack kicks")
+	first.reset_at(Vector3(-.65,0,0))
+	second.reset_at(Vector3(.65,0,0))
+	second.health = 100
+	first.facing = Vector3.RIGHT
+	check(game.begin_grab(first,second),"Close grab starts")
+	check(first.grapple_target == second.slot and second.grapple_by == first.slot,"Both fighters are held")
+	game.tick_grapples(.95)
+	check(second.down_time > 2.6 and second.health == 70,"Throw knocks down and deals damage")
+	second.tick_reaction(2.71)
+	check(second.down_time == 0 and second.health == 70,"Throw recovery retains remaining health")
+	game.locked_target = null
+	first.reset_at(first.home)
+	second.reset_at(second.home)
+	second.health = 100
 	var human: FutsalAthlete = game.players[0]
 	var before: Vector3 = human.position
 	human.drive(Vector3.RIGHT,false,false,.1)

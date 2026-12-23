@@ -10,6 +10,11 @@ var player_name: String = ""
 var rival_name: String = ""
 var stamina: float = 100
 var health: float = 100
+var guard_energy: float = 100
+var guard_lock: float = 0
+var target_name: String = ""
+var target_health: float = 100
+var fighter_indicators: Array[Dictionary] = []
 var rival_health: float = 100
 var home_penalty: float = 0
 var away_penalty: float = 0
@@ -59,16 +64,21 @@ func button_specs() -> Array[Dictionary]:
 	var bottom: float = size.y-78
 	var duel: bool = phase == FutsalRules.Phase.DUEL
 	var specs: Array[Dictionary] = [
-		{"id":"shoot" if not duel else "heavy","label":"SHOOT" if not duel else "KICK","at":Vector2(right,bottom),"r":54.0},
-		{"id":"pass" if not duel else "light","label":"PASS" if not duel else "PUNCH","at":Vector2(right-115,bottom+1),"r":45.0},
-		{"id":"heavy" if not duel else "guard","label":"TACKLE" if not duel else "BLOCK","at":Vector2(right,bottom-110),"r":44.0},
-		{"id":"sprint","label":"SPRINT","at":Vector2(right-106,bottom-100),"r":43.0},
-		{"id":"switch" if not duel else "special","label":"SWITCH" if not duel else "SUPER","at":Vector2(right-208,bottom),"r":39.0},
-		{"id":"light","label":"PUNCH","at":Vector2(right-95,bottom-192),"r":32.0},
-		{"id":"quality","label":"QUALITY","at":Vector2(size.x-46,size.y*0.34),"r":30.0},
-		{"id":"special" if not duel else "dodge","label":"SUPER" if not duel else "DODGE","at":Vector2(right-205,bottom-100),"r":38.0}
+		{"id":"heavy","label":"KICK" if duel else "TACKLE","at":Vector2(right,bottom-88),"r":37.0},
+		{"id":"light","label":"PUNCH","at":Vector2(right-95,bottom-88),"r":35.0},
+		{"id":"guard","label":"BLOCK","at":Vector2(right-190,bottom-88),"r":35.0},
+		{"id":"dodge","label":"DODGE","at":Vector2(right-285,bottom-88),"r":34.0},
+		{"id":"jump","label":"JUMP","at":Vector2(right,bottom-176),"r":33.0},
+		{"id":"grab","label":"GRAB","at":Vector2(right-95,bottom-176),"r":33.0},
+		{"id":"target","label":"LOCK","at":Vector2(right-190,bottom-176),"r":32.0},
+		{"id":"sprint","label":"SPRINT","at":Vector2(right-285,bottom-176),"r":34.0},
+		{"id":"shoot" if not duel else "special","label":"SHOOT" if not duel else "SUPER","at":Vector2(right,bottom),"r":48.0},
+		{"id":"pass" if not duel else "camera","label":"PASS" if not duel else "CAM","at":Vector2(right-95,bottom),"r":37.0},
+		{"id":"switch" if not duel else "watch","label":"SWITCH" if not duel else "WATCH","at":Vector2(right-190,bottom),"r":35.0},
+		{"id":"special" if not duel else "quality","label":"SUPER" if not duel else "QUALITY","at":Vector2(right-285,bottom),"r":33.0},
+		{"id":"quality","label":"GFX","at":Vector2(size.x-46,size.y*0.30),"r":28.0}
 	]
-	if duel: specs.remove_at(5)
+	if duel: specs.remove_at(specs.size()-1)
 	return specs
 
 func _input(event: InputEvent) -> void:
@@ -142,17 +152,32 @@ func _draw() -> void:
 	text_at("FUTSAL FIGHT CLUB",Vector2(cx-70,80),140,11,Color("#9eb2c7"))
 	if home_penalty > 0: text_at("−%d  %ds" % [home_excluded,ceili(home_penalty)],Vector2(cx-244,113),172,15,RED)
 	if away_penalty > 0: text_at("−%d  %ds" % [away_excluded,ceili(away_penalty)],Vector2(cx+72,113),172,15,RED)
-	panel(Rect2(18,18,205,77),Color(0.055,0.10,0.16,0.94))
-	text_at(player_name.to_upper(),Vector2(30,45),180,19,LIGHT,HORIZONTAL_ALIGNMENT_LEFT)
-	bar(Vector2(30,56),179,health if duel else stamina,GOLD)
-	text_at("HP" if duel else "STAMINA  ·  SUPER "+("READY" if special<=0 else "%ds"%ceili(special)),Vector2(30,82),180,12,Color("#a8b7c9"),HORIZONTAL_ALIGNMENT_LEFT)
-	if duel:
+	panel(Rect2(18,18,205,108),Color(0.055,0.10,0.16,0.94))
+	text_at(player_name.to_upper(),Vector2(30,41),180,18,LIGHT,HORIZONTAL_ALIGNMENT_LEFT)
+	bar(Vector2(30,49),179,health,RED)
+	bar(Vector2(30,64),179,stamina,GOLD)
+	bar(Vector2(30,79),179,guard_energy,BLUE if guard_lock<=0 else RED)
+	text_at("HP · STAMINA · BLOCK" if guard_lock<=0 else "BLOCK EXHAUSTED",Vector2(30,108),180,12,Color("#a8b7c9"),HORIZONTAL_ALIGNMENT_LEFT)
+	if not target_name.is_empty():
+		panel(Rect2(size.x-223,18,205,77),Color(0.055,0.10,0.16,0.94))
+		text_at(target_name.to_upper(),Vector2(size.x-211,45),180,18,GOLD)
+		bar(Vector2(size.x-211,56),179,target_health,RED)
+		text_at("TARGET LOCK",Vector2(size.x-211,82),180,12)
+	elif duel:
 		panel(Rect2(size.x-223,18,205,77),Color(0.055,0.10,0.16,0.94))
 		text_at(rival_name.to_upper(),Vector2(size.x-211,45),180,19)
 		bar(Vector2(size.x-211,56),179,rival_health,RED)
 		text_at("DUEL HP",Vector2(size.x-211,82),180,12)
 	else:
 		text_at(profile_status,Vector2(size.x-248,35),230,12,Color("#a8b7c9"),HORIZONTAL_ALIGNMENT_RIGHT)
+	for item: Dictionary in fighter_indicators:
+		var at: Vector2 = item["at"]
+		draw_rect(Rect2(at-Vector2(31,2),Vector2(62,7)),Color("#111d2b"))
+		draw_rect(Rect2(at-Vector2(29,0),Vector2(58*clampf(float(item["health"])/100,0,1),3)),RED if item["enemy"] else BLUE)
+		if bool(item["locked"]):
+			var chest: Vector2 = item["chest"]
+			draw_arc(chest,25,-.6,.6,20,GOLD,2,true)
+			draw_arc(chest,25,PI-.6,PI+.6,20,GOLD,2,true)
 	if not message.is_empty():
 		panel(Rect2(cx-275,117,550,78),Color(0.055,0.10,0.16,0.91))
 		text_at(message,Vector2(cx-265,153),530,29,GOLD)
@@ -171,6 +196,6 @@ func _draw() -> void:
 			text_at(spec["label"],at+Vector2(-rad,5),rad*2,15,DARK if id in ["shoot","heavy"] else LIGHT)
 	else:
 		panel(Rect2(cx-410,size.y-52,820,34),Color(0.055,0.10,0.16,0.90))
-		var help: String = "WASD Move   •   J Combo   K Kick   L Block   E Dodge   V Camera" if duel else "WASD Move   •   SPACE Shoot   F Pass   J/K Fight   TAB Switch   V Camera   C Watch"
+		var help: String = "WASD Move · J/K Fight · L Block · H Jump · U Grab · T Lock · E Dodge" if duel else "WASD Move · SPACE Shoot · F Pass · J/K Fight · L Block · H Jump · U Grab · T Lock · TAB Switch"
 		text_at(help,Vector2(cx-405,size.y-29),810,15)
 		text_at(camera_name+" · R Restart · G Quality",Vector2(15,size.y-15),240,12,Color("#9eb2c7"),HORIZONTAL_ALIGNMENT_LEFT)
