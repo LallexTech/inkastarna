@@ -118,8 +118,9 @@ Existing /api/game-ticket uses short-lived HMAC signed room/character tokens, va
 
 ## Combat iteration
 
-- Health decreases during football as well as duels. It regenerates after a pause outside duels. A zero-health knockdown lasts 2.7 seconds.
+- Health decreases during football as well as duels. It regenerates after a pause outside duels. A zero-health knockdown lasts 5.4 seconds.
 - Target lock turns the fighter toward a nearby rival and follows the target with the camera. The lock releases when the rival leaves range.
-- Jump kicks use an airborne attack window. Close-range grabs play paired throw animations and knock the rival down for 2.7 seconds.
+- Higher jumps can clear another player. Jump kicks use an airborne attack window. Close-range grabs alternate between paired slam and trip animations and knock the rival down for 5.4 seconds.
+- Mobile uses a movement stick, action buttons and touch gestures. Tap a rival to target and attack, tap repeatedly for heavier hits, hold near a rival to throw, and drag to rotate the camera. Pushing the stick outward sprints.
 - Blocking drains a separate meter. Front-facing blocks reduce damage, while exhaustion temporarily prevents blocking.
 - The authoritative multiplayer simulation validates target selection, jumps, throws and guard energy.

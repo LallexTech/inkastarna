@@ -12,7 +12,7 @@ static func attack(attacker: FutsalAthlete, target: FutsalAthlete, heavy: bool, 
 	attacker.combo_time = 1.1
 	var air_kick := heavy and attacker.jump_height > .22 and not attacker.air_attack
 	if air_kick: attacker.air_attack = true
-	var move: String = "kick" if heavy else ("hook" if attacker.combo%2==0 else "punch")
+	var move: String = "jumpkick" if air_kick else ("kick" if heavy else ("hook" if attacker.combo%2==0 else "punch"))
 	attacker.action(move,0.55 if heavy else 0.40)
 	if target == null or target.penalty > 0 or target.down_time > 0 or target.grapple_by >= 0 or target.grapple_target >= 0 or attacker.team == target.team:
 		return false
@@ -23,7 +23,7 @@ static func attack(attacker: FutsalAthlete, target: FutsalAthlete, heavy: bool, 
 		return false
 	if offset.length_squared() > 0.001 and attacker.facing.dot(offset.normalized()) < -0.20:
 		return false
-	if absf(attacker.jump_height-target.jump_height) > (1.15 if air_kick else .7):
+	if absf(attacker.jump_height-target.jump_height) > (2.1 if air_kick else .7):
 		return false
 	var damage: float = (30.0 if air_kick else (23.0 if heavy else 12.0)) + attacker.tackle_rating + attacker.combo*1.5
 	if attacker.boost > 0 and attacker.ability_id == "kaggen": damage *= 1.2

@@ -38,7 +38,7 @@ func run() -> void:
 			if head >= 0:
 				check(skeleton.get_bone_pose_scale(head).is_equal_approx(FutsalAthlete.FACE_DIMENSIONS[p.model_id]),"Face proportions: "+p.model_id)
 		if p.animation != null:
-			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall","grapple","grabbed"]:
+			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall","slam","slammed","trip","tripped","jump","jumpkick"]:
 				check(p.animation.has_animation(clip),"Imported clip: "+p.model_id+"/"+clip)
 	# Exercise real match state transitions and combat.
 	# Resolve overlap and fast crossings using the same body sizes as the server.
@@ -59,10 +59,10 @@ func run() -> void:
 	second.receive_hit(40,Vector3.RIGHT*8,true)
 	check(second.down_time == 0,"Health remains before knockdown")
 	second.receive_hit(30,Vector3.RIGHT*8,true)
-	check(is_equal_approx(second.down_time,2.7),"Zero health causes a longer knockdown")
+	check(is_equal_approx(second.down_time,5.4),"Zero health causes a longer knockdown")
 	second.tick_reaction(.35)
 	check(absf(second.visual.rotation.x)>1,"Knockdown has a visible pose")
-	second.tick_reaction(2.4)
+	second.tick_reaction(5.1)
 	check(second.down_time == 0 and absf(second.visual.rotation.x)<.01,"Player gets back up")
 	second.reset_at(second.home)
 	second.health = 100
@@ -95,9 +95,10 @@ func run() -> void:
 	first.facing = Vector3.RIGHT
 	check(game.begin_grab(first,second),"Close grab starts")
 	check(first.grapple_target == second.slot and second.grapple_by == first.slot,"Both fighters are held")
-	game.tick_grapples(.95)
-	check(second.down_time > 2.6 and second.health == 70,"Throw knocks down and deals damage")
-	second.tick_reaction(2.71)
+	check(first.grapple_variant == "slam","First throw uses a slam")
+	game.tick_grapples(1.15)
+	check(second.down_time > 5.3 and second.health == 70,"Throw knocks down and deals damage")
+	second.tick_reaction(5.41)
 	check(second.down_time == 0 and second.health == 70,"Throw recovery retains remaining health")
 	game.locked_target = null
 	first.reset_at(first.home)

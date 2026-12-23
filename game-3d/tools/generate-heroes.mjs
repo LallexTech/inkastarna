@@ -120,6 +120,85 @@ function addGrappleAnimations(doc,joints,buffer,idleTracks) {
     }
   }
 }
+// Original paired throws and aerial poses on the shared character rig.
+function addMobileCombatAnimations(doc,joints,buffer,idleTracks) {
+  const nodes=new Map(joints.map(n=>[n.getName(),n]));
+  const durations={jump:.96,jumpkick:.55,slam:1.15,slammed:1.15,trip:.95,tripped:.95};
+  const stages=[0,.16,.34,.55,.75,.9,1];
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+  const sub=(a,b)=>a.map((v,i)=>v-b[i]);
+  function worldAt(tracks,node,f) {
+    if(!node)return identity;
+    const data=tracks.get(node);
+    const q=data?Array.from(data.subarray(f*4,f*4+4)):node.getRotation();
+    return multiply(worldAt(tracks,node.getParentNode(),f),q);
+  }
+  function setWorld(tracks,node,f,world) {
+    const data=tracks.get(node);
+    if(!data)throw Error('Missing combat track '+node.getName());
+    let q=normalize(multiply(inverse(worldAt(tracks,node.getParentNode(),f)),world));
+    const prev=f?Array.from(data.subarray((f-1)*4,f*4)):Array.from(data.subarray(0,4));
+    if(q.reduce((s,v,i)=>s+v*prev[i],0)<0)q=q.map(v=>-v);
+    data.set(q,f*4);
+  }
+  function aim(tracks,f,name,child,direction) {
+    const node=nodes.get(name),end=nodes.get(child);
+    const rest=sub(end.getWorldTranslation(),node.getWorldTranslation());
+    setWorld(tracks,node,f,multiply(rotationBetween(rest,direction),node.getWorldRotation()));
+  }
+  for(const [name,duration] of Object.entries(durations)) {
+    const tracks=new Map();
+    for(const [node,base] of idleTracks) {
+      const data=new Float32Array(stages.length*4);
+      for(let f=0;f<stages.length;f++)data.set(base.subarray(0,4),f*4);
+      tracks.set(node,data);
+    }
+    for(let f=0;f<stages.length;f++) {
+      const t=stages[f],arc=Math.sin(t*Math.PI);
+      const slam=name==='slam'||name==='slammed', victim=name==='slammed'||name==='tripped';
+      const aerial=name==='jump'||name==='jumpkick';
+      const lean=aerial?(name==='jump'?[.2,.45,.12,0,.1,.4,.2][f]:[.1,.2,.4,.55,.5,.25,.1][f]):
+        victim?(slam?-.35*arc:.45*arc):(slam?.65*clamp((t-.45)*2):.28*arc);
+      const spine=nodes.get('spine_02');
+      setWorld(tracks,spine,f,multiply([Math.sin(lean/2),0,0,Math.cos(lean/2)],worldAt(tracks,spine,f)));
+      for(const [side,s] of [['l',1],['r',-1]]) {
+        let upper,lower,thigh,calf;
+        if(aerial) {
+          upper=mix([s*.10,-.22,.12],[s*.17,-.05,-.10],arc*.8);
+          lower=mix([-s*.02,.17,.19],[s*.02,.12,.16],arc);
+          const kick=name==='jumpkick'&&side==='l';
+          thigh=mix([s*.02,-.40,0],[s*.04,kick?-.02:-.15,kick?.40:.32],arc);
+          calf=mix([0,-.38,0],[0,kick?-.36:-.18,kick?.13:-.27],arc);
+        } else if(victim) {
+          upper=mix([s*.10,-.22,.12],[s*.28,.04,-.10],arc);
+          lower=mix([-s*.02,.17,.19],[s*.10,.12,-.14],arc);
+          thigh=mix([s*.02,-.40,0],[s*.06,-.23,slam?-.20:.20],arc);
+          calf=mix([0,-.38,0],[0,-.26,-.20],arc);
+        } else {
+          const reach=clamp(t*3)*clamp((1.12-t)*3);
+          upper=mix([s*.10,-.22,.12],[s*.08,slam?-.04:-.12,.28],reach);
+          lower=mix([-s*.02,.17,.19],[-s*.05,slam?.16:.05,.26],reach);
+          const sweep=!slam&&side==='l';
+          thigh=mix([s*.02,-.40,0],[s*.30,-.24,sweep?.16:-.06],arc);
+          calf=mix([0,-.38,0],[0,-.34,sweep?.08:-.14],arc);
+        }
+        aim(tracks,f,'upperarm_'+side,'lowerarm_'+side,upper);
+        aim(tracks,f,'lowerarm_'+side,'hand_'+side,lower);
+        aim(tracks,f,'thigh_'+side,'calf_'+side,thigh);
+        aim(tracks,f,'calf_'+side,'foot_'+side,calf);
+      }
+    }
+    const input=doc.createAccessor(name+' time').setType('SCALAR')
+      .setArray(new Float32Array(stages.map(t=>t*duration))).setBuffer(buffer);
+    const animation=doc.createAnimation(name);
+    for(const [node,values] of tracks) {
+      const output=doc.createAccessor(name+' '+node.getName()).setType('VEC4').setArray(values).setBuffer(buffer);
+      const sampler=doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+      animation.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(node).setTargetPath('rotation').setSampler(sampler));
+    }
+  }
+}
 function materials(doc) {
   const texture = doc.createTexture('Skin detail').setMimeType('image/png')
     .setImage(new Uint8Array(fs.readFileSync(path.join(source, 'skin-color.png'))));
@@ -188,6 +267,7 @@ function addAnimations(doc) {
     }
   }
   addGrappleAnimations(doc,joints,buffer,idleTracks);
+  addMobileCombatAnimations(doc,joints,buffer,idleTracks);
   const pelvis = joints.find(n => n.getName() === 'pelvis');
   const parent = pelvis.getParentNode()?.getWorldRotation() ?? identity, rest = pelvis.getRotation();
   const times = accessor('fall time', 'SCALAR', new Float32Array([0, .25, .6, .8]));

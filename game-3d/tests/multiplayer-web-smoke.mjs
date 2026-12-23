@@ -54,7 +54,7 @@ try{
     page.on("requestfailed",r=>logs.push("request failed "+r.url()+": "+r.failure()?.errorText));
     await page.goto("http://localhost:3100/fight-club/index.html?room="+room+"&smoke=1");
     try {
-      await page.waitForFunction(()=>window.__inkastarnaSmoke?.online===true||
+      await page.waitForFunction(()=> (window.__inkastarnaSmoke?.online===true&&window.__inkastarnaSmoke?.tick>=0)||
         /misslyckades|stängdes|tillåts/.test(window.__inkastarnaSmoke?.networkStatus||""),{},{timeout:90000});
       const state=await page.evaluate(()=>window.__inkastarnaSmoke);
       if(!state.online)throw new Error(state.networkStatus);
