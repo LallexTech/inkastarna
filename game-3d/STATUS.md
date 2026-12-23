@@ -101,3 +101,17 @@ Existing /api/game-ticket uses short-lived HMAC signed room/character tokens, va
 - Local Worker and two-browser tests use a test ticket secret and simulated
   authentication. Live authentication, real-device performance and deployed
   multiplayer still require verification. Production deployment requires explicit approval.
+
+## Contact and performance iteration
+
+- Added swept body contacts with matching client and server radii, including
+  court-edge correction. Hits cause directional stagger and accumulated balance
+  loss can cause a temporary knockdown during football.
+- Added a slicked-back hairstyle and more varied body proportions. Reduced
+  decorative geometry and reused character materials. Rendering quality adjusts
+  automatically when frame rate stays low.
+- Rooms support ten human players and fill empty positions with bots. The server
+  sends fewer snapshots in larger rooms.
+- Godot smoke tests, asset and simulation tests, a ten-client capacity test,
+  two-browser multiplayer and desktop/mobile Web exports passed locally.
+  Real-device performance still needs measurement.

@@ -59,7 +59,7 @@ export default {
 
 export class FightClubRoom {
   constructor(state, env) {
-    this.state=state;this.env=env;this.game=createMatch();this.timer=null;this.last=0;this.saved=0;
+    this.state=state;this.env=env;this.game=createMatch();this.timer=null;this.last=0;this.saved=0;this.accumulator=0;
     this.ready=state.blockConcurrencyWhile(async()=>{
       this.game=hydrateMatch(await state.storage.get("fight")||createMatch());
       const live=new Set(state.getWebSockets().map(s=>s.deserializeAttachment()?.playerId));
@@ -89,25 +89,26 @@ export class FightClubRoom {
   }
   start() {
     if(this.timer)return;
-    this.last=Date.now();
+    this.last=Date.now();this.accumulator=0;
     this.timer=setInterval(()=>{
       const now=Date.now();
-      const steps=Math.min(3,Math.max(1,Math.floor((now-this.last)/50)));
-      this.last=now;
-      for(let i=0;i<steps;i++)stepMatch(this.game,.05);
-      this.broadcast();
+      this.accumulator=Math.min(150,this.accumulator+Math.max(0,now-this.last));this.last=now;
+      let steps=0;
+      while(this.accumulator>=50&&steps<3){stepMatch(this.game,.05);this.accumulator-=50;steps++;}
+      if(steps&&(this.state.getWebSockets().length<=4||this.game.tick%2===0))this.broadcast();
       if(now-this.saved>5000){
         this.saved=now;this.state.storage.put("fight",this.game).catch(()=>{});
       }
     },50);
   }
   broadcast() {
+    const state=snapshot(this.game,0);
     for(const socket of this.state.getWebSockets()){
       if(socket.readyState!==1)continue;
       const id=socket.deserializeAttachment()?.playerId;
       const slot=this.game.players.find(p=>p.owner===id)?.slot;
       if(slot===undefined)continue;
-      try{socket.send(JSON.stringify(snapshot(this.game,slot)));}catch{}
+      try{state.slot=slot;socket.send(JSON.stringify(state));}catch{}
     }
   }
   async webSocketMessage(socket,message) {

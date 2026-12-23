@@ -9,7 +9,7 @@ const clips=['idle','run','punch','hook','kick','block','dodge','hit','celebrate
 const materials=['Skin','FaceSkin','Blush','Lid','EyeWhite','Iris','Pupil','Mouth',
   'Hair','HairLight','Brow','Kit','KitPanel','KitTrim','Shorts','Socks','Boot','Sole','Wrap','WrapTrim'];
 const io=new NodeIO();
-for(const variant of ['parted','buzzed','bearded','long','buns']) {
+for(const variant of ['parted','buzzed','bearded','long','buns','slickback']) {
   test(variant+' has a valid skinned cartoon rig and combat clips',async()=>{
     const root=(await io.read(path.join(folder,variant+'.glb'))).getRoot();
     assert.equal(root.listSkins().length,1);

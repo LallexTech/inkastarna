@@ -14,6 +14,49 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const length=(x,z)=>Math.hypot(x,z);
 const unit=(x,z)=>{const n=length(x,z);return n>0.0001?[x/n,z/n]:[0,0];};
 const actions=["light","heavy","dodge","shoot","pass","special","switch"];
+// Torso widths match the character silhouettes in athlete.gd.
+const widths={tony:1.24,joel:1.02,ahmet:1.34,alexander:1.06,teddy:1.13,chrille:1.16,jesper:.98,hampus:1.02,henrik:1.08,roger:1.25,frigolito:1.12};
+export function playerRadius(p) {
+  return .37*(widths[p.model]??1)*(1+((p.profile?.size??3)-3)*.045);
+}
+const bounded=(p,duel)=>{
+  p.x=clamp(p.x,duel?-4.6:-12.7,duel?4.6:12.7);
+  p.z=clamp(p.z,duel?-3.3:-7.2,duel?3.3:7.2);
+};
+export function resolvePlayerContacts(game, previous=[]) {
+  const duel=game.phase===2;
+  if(game.phase!==0&&!duel)return;
+  const active=game.players.filter(p=>p.penalty<=0&&(!duel||p.slot===game.scorer||p.slot===game.challenger));
+  for(let pass=0;pass<3;pass++)for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++){
+    const a=active[i],b=active[j],r=playerRadius(a)+playerRadius(b);
+    const dx=b.x-a.x,dz=b.z-a.z,d=length(dx,dz);let nx=0,nz=0,overlap=0;
+    if(pass===0&&previous[a.slot]&&previous[b.slot]){
+      // Find the first contact even if the final positions overlap.
+      const ax=previous[b.slot].x-previous[a.slot].x,az=previous[b.slot].z-previous[a.slot].z;
+      const vx=dx-ax,vz=dz-az,aa=vx*vx+vz*vz,bb=ax*vx+az*vz,cc=ax*ax+az*az-r*r;
+      const disc=bb*bb-aa*cc;
+      if(aa>.000001&&cc>=0&&bb<0&&disc>0){
+        const t=(-bb-Math.sqrt(disc))/aa;
+        if(t>=0&&t<=1){nx=(ax+vx*t)/r;nz=(az+vz*t)/r;overlap=Math.max(0,r-(dx*nx+dz*nz));}
+      }
+    }
+    if(overlap<=0&&d<r){
+      if(d>.00001){nx=dx/d;nz=dz/d;}else{nx=a.slot<b.slot?1:-1;}
+      overlap=r-d;
+    }
+    if(overlap<=0)continue;
+    a.x-=nx*overlap*.5;a.z-=nz*overlap*.5;
+    b.x+=nx*overlap*.5;b.z+=nz*overlap*.5;
+    bounded(a,duel);bounded(b,duel);
+    // Transfer any correction blocked by a wall to the other player.
+    let remaining=r-((b.x-a.x)*nx+(b.z-a.z)*nz);
+    if(remaining>0){
+      b.x+=nx*remaining;b.z+=nz*remaining;bounded(b,duel);
+      remaining=r-((b.x-a.x)*nx+(b.z-a.z)*nz);
+      if(remaining>0){a.x-=nx*remaining;a.z-=nz*remaining;bounded(a,duel);}
+    }
+  }
+}
 
 export function createMatch() {
   const players=Array.from({length:10},(_,slot)=>{
@@ -22,7 +65,7 @@ export function createMatch() {
       x:homes[role][0]*sign,z:homes[role][1],fx:sign,fz:0,vx:0,vz:0,
       owner:null,name:null,model:models[slot],profile:neutral(),hp:100,stamina:100,penalty:0,stun:0,cooldown:0,
       dodge:0,guardTime:0,guard:false,combo:0,comboTime:0,boost:0,boostCooldown:0,
-      clip:"idle",clipTime:0,input:null,inputAge:10};
+      clip:"idle",clipTime:0,input:null,inputAge:10,balance:100,balanceDelay:0,downTime:0,downDuration:0,impactX:0,impactZ:0,hitSeq:0,fallDir:-1};
   });
   return {players,ball:{x:0,z:0,vx:0,vz:0,last:-1},score:[0,0],clock:180,
     phase:0,phaseTime:0,scorer:-1,challenger:-1,loser:-1,tick:0};
@@ -31,6 +74,8 @@ export function hydrateMatch(game) {
   for(const p of game.players){
     p.profile??=neutral();
     p.model??=models[p.slot];
+    p.balance??=100;p.balanceDelay??=0;p.downTime??=0;p.downDuration??=0;
+    p.impactX??=0;p.impactZ??=0;p.hitSeq??=0;p.fallDir??=-1;
   }
   return game;
 }
@@ -96,7 +141,7 @@ function attack(p,target,heavy,duel) {
   p.stamina-=heavy?14:5;p.cooldown=heavy?.78:.38;
   p.combo=Math.min(3,p.combo+1);p.comboTime=1.1;
   clip(p,heavy?"kick":p.combo%2===0?"hook":"punch",heavy?.55:.4);
-  if(!target||target.penalty>0||target.dodge>0)return;
+  if(!target||target.penalty>0||target.dodge>0||target.downTime>0)return;
   const dx=target.x-p.x,dz=target.z-p.z,d=length(dx,dz),[ux,uz]=unit(dx,dz);
   if(d>(heavy?1.95:1.65)||(d>.001&&p.fx*ux+p.fz*uz<-.2))return;
   if(target.guard&&target.guardTime<.18){p.stun=.55;p.vx=-ux*3;p.vz=-uz*3;return;}
@@ -104,14 +149,21 @@ function attack(p,target,heavy,duel) {
   const damage=((heavy?23:12)+(p.profile.tackling??3)+p.combo*1.5)*(p.boost>0&&p.profile.abilityId==="kaggen"?1.2:1);
   if(duel)target.hp=Math.max(0,target.hp-damage*mitigation);
   const force=((heavy?7.5:4.2)+(p.profile.size??3)*.4)*(target.profile.abilityId==="frigolit"?1.2:1);
-  target.vx+=ux*force*mitigation;target.vz+=uz*force*mitigation;
-  target.stun=(heavy?.65:.28)*mitigation;
-  if(!target.guard)clip(target,target.hp<=0?"fall":"hit",target.hp<=0?.75:.4);
+  target.impactX+=ux*force*mitigation;target.impactZ+=uz*force*mitigation;
+  target.stun=Math.max(target.stun,(heavy?.65:.28)*mitigation);
+  target.balance=Math.max(0,target.balance-(heavy?54:27)*mitigation);
+  target.balanceDelay=1.5;target.hitSeq++;
+  target.fallDir=ux*target.fx+uz*target.fz>0?1:-1;
+  if(target.hp<=0||target.balance<=0){
+    target.downDuration=1.35;target.downTime=1.35;target.stun=1.35;
+    clip(target,"fall",1.35);
+  }else if(!target.guard)clip(target,"hit",heavy?.58:.32);
 }
 function resetPositions(game) {
   for(const p of game.players){
     p.x=p.homeX;p.z=p.homeZ;p.fx=p.team===0?1:-1;p.fz=0;p.vx=0;p.vz=0;
     p.hp=100;p.stun=0;p.cooldown=0;p.dodge=0;p.guard=false;clip(p,"idle",0);
+    p.balance=100;p.balanceDelay=0;p.downTime=0;p.downDuration=0;p.impactX=0;p.impactZ=0;
   }
   game.ball={x:0,z:0,vx:0,vz:0,last:-1};game.phase=0;game.phaseTime=0;
   game.scorer=-1;game.challenger=-1;game.loser=-1;
@@ -122,6 +174,7 @@ function startDuel(game) {
   for(const p of [a,b]){
     p.x=p.team===0?-1.85:1.85;p.z=0;p.fx=p.team===0?1:-1;p.fz=0;
     p.hp=100;p.stamina=100;p.vx=0;p.vz=0;p.cooldown=0;p.stun=0;
+    p.balance=100;p.balanceDelay=0;p.downTime=0;p.downDuration=0;p.impactX=0;p.impactZ=0;
   }
   game.phase=2;game.phaseTime=22;
 }
@@ -147,8 +200,11 @@ function botInput(game,p) {
   if(p.role===4){x=p.team===0?-11.9:11.9;z=clamp(ball.z,-1.45,1.45);}
   else if(p===chaser){x=ball.x;z=ball.z;}
   const [dx,dz]=unit(x-p.x,z-p.z),d=length(x-p.x,z-p.z);
+  const rival=nearest(game,p.x,p.z,1-p.team,true);
+  const contact=rival&&length(rival.x-p.x,rival.z-p.z)<1.65&&length(ball.x-p.x,ball.z-p.z)<2.3;
   return {x:d>.2?dx:0,z:d>.2?dz:0,sprint:p===chaser,
-    shoot:length(ball.x-p.x,ball.z-p.z)<1.25};
+    shoot:length(ball.x-p.x,ball.z-p.z)<1.25,
+    light:!!contact&&(game.tick+p.slot*3)%17===0,heavy:!!contact&&(game.tick+p.slot*5)%43===0};
 }
 
 export function stepMatch(game,dt=1/20) {
@@ -161,7 +217,7 @@ export function stepMatch(game,dt=1/20) {
       if(game.phase===1)startDuel(game);
       else if(game.phase===3)resetPositions(game);
       else if(game.phase===4){const fresh=createMatch();fresh.players.forEach((p,i)=>{
-        p.owner=game.players[i].owner;p.name=game.players[i].name;
+        p.owner=game.players[i].owner;p.name=game.players[i].name;p.model=game.players[i].model;p.profile=game.players[i].profile;
       });Object.assign(game,fresh);}
     }
   }
@@ -169,7 +225,12 @@ export function stepMatch(game,dt=1/20) {
     game.clock=Math.max(0,game.clock-dt);
     if(game.clock===0){game.phase=4;game.phaseTime=8;return;}
   }else if(game.phase===2)game.phaseTime=Math.max(0,game.phaseTime-dt);
+  const previous=game.players.map(p=>({x:p.x,z:p.z}));
   for(const p of game.players){
+    const wasDown=p.downTime>0;
+    for(const key of ["balanceDelay","downTime"])p[key]=Math.max(0,p[key]-dt);
+    if(wasDown&&p.downTime===0){p.balance=65;p.stun=0;}
+    if(!p.balanceDelay&&!p.downTime)p.balance=Math.min(100,p.balance+13*dt);
     for(const key of ["penalty","stun","cooldown","dodge","comboTime","clipTime","boost","boostCooldown"])
       p[key]=Math.max(0,p[key]-dt);
     if(!p.comboTime)p.combo=0;
@@ -177,7 +238,7 @@ export function stepMatch(game,dt=1/20) {
     if(game.phase!==0&&game.phase!==2)continue;
     if(p.penalty>0||(game.phase===2&&p.slot!==game.scorer&&p.slot!==game.challenger))continue;
     p.inputAge+=dt;
-    const input=p.owner!==null?(p.inputAge<.4?{...p.input}:{}):botInput(game,p);
+    const input=p.downTime>0?{}:p.owner!==null?(p.inputAge<.4?{...p.input}:{}):botInput(game,p);
     // Button presses are edges. Keep movement and guard until the next input.
     if(p.owner!==null&&p.input)for(const key of actions)p.input[key]=false;
     if(input.switch&&p.owner!==null&&game.phase===0)switchOwner(game,p);
@@ -197,8 +258,9 @@ export function stepMatch(game,dt=1/20) {
     // Velocity decays quickly after hits and dodges.
     const decay=Math.exp(-10*dt);
     p.vx=p.vx*decay+dx*pace*(1-decay);p.vz=p.vz*decay+dz*pace*(1-decay);
-    p.x=clamp(p.x+p.vx*dt,game.phase===2?-4.6:-12.7,game.phase===2?4.6:12.7);
-    p.z=clamp(p.z+p.vz*dt,game.phase===2?-3.3:-7.2,game.phase===2?3.3:7.2);
+    p.x=clamp(p.x+(p.vx+p.impactX)*dt,game.phase===2?-4.6:-12.7,game.phase===2?4.6:12.7);
+    p.z=clamp(p.z+(p.vz+p.impactZ)*dt,game.phase===2?-3.3:-7.2,game.phase===2?3.3:7.2);
+    const impactDecay=Math.exp(-5*dt);p.impactX*=impactDecay;p.impactZ*=impactDecay;
     if(game.phase===2){
       const other=game.players[p.slot===game.scorer?game.challenger:game.scorer];
       if(other){
@@ -227,6 +289,7 @@ export function stepMatch(game,dt=1/20) {
     if(p.owner!==null&&p.input)for(const key of actions)p.input[key]=false;
     if(p.clipTime<=0)p.clip=(dx||dz)?"run":guard?"block":"idle";
   }
+  resolvePlayerContacts(game,previous);
   if(game.phase===2){
     const a=game.players[game.scorer],b=game.players[game.challenger];
     if(!a||!b||a.hp<=0||b.hp<=0||game.phaseTime<=0)finishDuel(game);
@@ -250,7 +313,7 @@ export function stepMatch(game,dt=1/20) {
 export function snapshot(game,slot) {
   return {type:"state",slot,tick:game.tick,phase:game.phase,phaseTime:game.phaseTime,
     clock:game.clock,score:game.score,scorer:game.scorer,challenger:game.challenger,
-    players:game.players.map(({slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,owner,name,model,boostCooldown})=>
-      ({slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,human:owner!==null,name,model,boostCooldown})),
+    players:game.players.map(({slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,owner,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir})=>
+      ({slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,human:owner!==null,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir})),
     ball:{...game.ball}};
 }
