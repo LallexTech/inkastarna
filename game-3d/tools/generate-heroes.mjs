@@ -127,6 +127,7 @@ function addMobileCombatAnimations(doc,joints,buffer,idleTracks) {
     headbutt:.55,headbutt_turn:.55,uppercut:.4,backfist:.4,nelson:1.15,nelsoned:1.15,toss:1.35,tossed:1.35};
   const stages=[0,.16,.34,.55,.75,.9,1];
   const clamp=x=>Math.max(0,Math.min(1,x));
+  const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
   const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
   const sub=(a,b)=>a.map((v,i)=>v-b[i]);
   function worldAt(tracks,node,f) {
@@ -160,7 +161,11 @@ function addMobileCombatAnimations(doc,joints,buffer,idleTracks) {
       const slam=name==='slam'||name==='slammed', victim=['slammed','tripped','nelsoned','tossed'].includes(name);
       const aerial=name==='jump'||name==='jumpkick';
       const strike=['headbutt','headbutt_turn','uppercut','backfist'].includes(name);
-      const lean=name.startsWith('headbutt')?[0,-.25,.25,.8,.42,.08,0][f]:strike?.25*arc:
+      const throwLeans={slam:[0,-.22,.14,.62,.86,.27,0],slammed:[0,.12,.32,-.35,-.65,-.30,0],
+        nelson:[0,-.15,-.28,.15,.46,.19,0],nelsoned:[0,-.10,.14,.43,.58,.25,0],
+        toss:[0,.43,.55,-.55,-.34,.08,0],tossed:[0,-.12,-.32,-.42,.25,.38,0],
+        trip:[0,.12,.27,.39,.17,-.12,0],tripped:[0,.10,.26,.45,.53,.22,0]};
+      const lean=throwLeans[name]?throwLeans[name][f]:name.startsWith('headbutt')?[0,-.25,.25,.8,.42,.08,0][f]:strike?.25*arc:
         aerial?(name==='jump'?[.2,.45,.12,0,.1,.4,.2][f]:[.1,.2,.4,.55,.5,.25,.1][f]):
         victim?(slam?-.35*arc:.45*arc):(slam?.65*clamp((t-.45)*2):.28*arc);
       const spine=nodes.get('spine_02');
@@ -195,8 +200,12 @@ function addMobileCombatAnimations(doc,joints,buffer,idleTracks) {
         } else {
           const reach=clamp(t*3)*clamp((1.12-t)*3);
           const reachUp=name==='toss', halfNelson=name==='nelson'&&side==='l';
-          upper=mix([s*.10,-.22,.12],reachUp?[s*.08,.20,.19]:halfNelson?[s*.15,.12,.08]:[s*.08,slam?-.04:-.12,.28],reach);
-          lower=mix([-s*.02,.17,.19],halfNelson?[-s*.12,.21,-.12]:reachUp?[0,.25,.10]:[-s*.05,slam?.16:.05,.26],reach);
+          const lift=smooth(.28,.65,t), press=smooth(.48,.82,t);
+          const upperAim=reachUp?mix([s*.08,-.14,.24],[s*.08,.20,.19],lift):
+            halfNelson?[s*.15,.12,.08]:slam?mix([s*.08,.06,.26],[s*.08,-.22,.22],press):[s*.08,-.12,.28];
+          const lowerAim=halfNelson?[-s*.12,.21,-.12]:reachUp?mix([-s*.04,.12,.22],[0,.25,.10],lift):[-s*.05,slam?.16:.05,.26];
+          upper=mix([s*.10,-.22,.12],upperAim,reach);
+          lower=mix([-s*.02,.17,.19],lowerAim,reach);
           const sweep=!slam&&side==='l';
           thigh=mix([s*.02,-.40,0],[s*.30,-.24,sweep?.16:-.06],arc);
           calf=mix([0,-.38,0],[0,-.34,sweep?.08:-.14],arc);

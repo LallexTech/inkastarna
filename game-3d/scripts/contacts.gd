@@ -18,6 +18,8 @@ static func resolve(players: Array[FutsalAthlete], previous: Array[Vector2], due
 			for j in range(i+1,players.size()):
 				var b := players[j]
 				if not b.visible or b.penalty > 0: continue
+				# Paired fighters share an animated trajectory during a throw.
+				if a.grapple_target==b.slot or b.grapple_target==a.slot: continue
 				if absf(a.jump_height-b.jump_height)>1.55: continue
 				var pa := Vector2(a.global_position.x,a.global_position.z)
 				var pb := Vector2(b.global_position.x,b.global_position.z)

@@ -67,6 +67,8 @@ var grapple_time: float = 0.0
 var grapple_target: int = -1
 var grapple_by: int = -1
 var grapple_direction: Vector3 = Vector3.ZERO
+var grapple_origin: Vector3 = Vector3.ZERO
+var grapple_victim_origin: Vector3 = Vector3.ZERO
 var grapple_count: int = 0
 var grapple_variant: String = "slam"
 var grapple_duration: float = 0
@@ -230,7 +232,18 @@ func update_reaction_pose(delta: float) -> void:
 	var air_lean := .48 if jump_height > .22 and air_attack else (.12 if jump_height > 0 else 0.0)
 	var throw_lean := 0.0
 	var lift := 0.0
-	if grapple_by>=0:
+	if grapple_target>=0:
+		var t := clampf(grapple_progress,0,1)
+		var windup := sin(PI*clampf(t/.38,0,1))
+		var release := sin(PI*clampf((t-.30)/.65,0,1))
+		match grapple_variant:
+			"toss":
+				throw_lean = .48*windup-.42*release
+				lift = -.07*windup
+			"slam": throw_lean = .25*windup+.52*release
+			"nelson": throw_lean = -.18*windup+.38*release
+			"trip": throw_lean = .20*windup-.26*release
+	elif grapple_by>=0:
 		var arc := sin(clampf(grapple_progress,0,1)*PI)
 		if grapple_variant=="toss":
 			var flight := clampf(grapple_progress/.72,0,1)
@@ -238,8 +251,9 @@ func update_reaction_pose(delta: float) -> void:
 			# Keep the head above the floor as the character turns into the landing.
 			lift = maxf(1.9*sin(flight*PI),maxf(0,-cos(throw_lean))*2.12*body_dimensions.y)
 		else:
-			throw_lean = (-1.35 if grapple_variant in ["slam","nelson"] else 1.1)*grapple_progress
-			lift = .65*arc if grapple_variant=="slam" else .13*arc
+			var turn := smoothstep(.12,.95,grapple_progress)
+			throw_lean = (-1.55 if grapple_variant in ["slam","nelson"] else 1.55)*turn
+			lift = (.90 if grapple_variant=="slam" else .38 if grapple_variant=="nelson" else .16)*arc
 	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway)+air_lean+throw_lean,blend)
 	visual.rotation.z = lerpf(visual.rotation.z,(-1 if hit_sequence%2==0 else 1)*.15*sway,blend)
 	visual.position.y = .06*fallen+jump_height+lift
