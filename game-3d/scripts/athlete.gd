@@ -71,6 +71,8 @@ var grapple_count: int = 0
 var grapple_variant: String = "slam"
 var grapple_duration: float = 0
 var grapple_progress: float = 0
+var grab_prepare_time: float = 0
+var grab_prepare_target: int = -1
 var thrown_fall: bool = false
 var penalty: float = 0.0
 var stunned: float = 0.0
@@ -83,6 +85,8 @@ var facing: Vector3 = Vector3.RIGHT
 var impulse: Vector3 = Vector3.ZERO
 var action_remaining: float = 0.0
 var combo: int = 0
+var strike_count: int = 0
+var headbutt_count: int = 0
 var combo_time: float = 0.0
 var dodge_window: float = 0.0
 var guard_time: float = 0.0
@@ -228,8 +232,14 @@ func update_reaction_pose(delta: float) -> void:
 	var lift := 0.0
 	if grapple_by>=0:
 		var arc := sin(clampf(grapple_progress,0,1)*PI)
-		throw_lean = (-1.35 if grapple_variant=="slam" else 1.1)*grapple_progress
-		lift = .65*arc if grapple_variant=="slam" else .13*arc
+		if grapple_variant=="toss":
+			var flight := clampf(grapple_progress/.72,0,1)
+			throw_lean = lerpf(0,-PI,smoothstep(0,1,flight)) if grapple_progress<=.72 else lerpf(-PI,-1.55,smoothstep(.72,1,grapple_progress))
+			# Keep the head above the floor as the character turns into the landing.
+			lift = maxf(1.9*sin(flight*PI),maxf(0,-cos(throw_lean))*2.12*body_dimensions.y)
+		else:
+			throw_lean = (-1.35 if grapple_variant in ["slam","nelson"] else 1.1)*grapple_progress
+			lift = .65*arc if grapple_variant=="slam" else .13*arc
 	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway)+air_lean+throw_lean,blend)
 	visual.rotation.z = lerpf(visual.rotation.z,(-1 if hit_sequence%2==0 else 1)*.15*sway,blend)
 	visual.position.y = .06*fallen+jump_height+lift
@@ -309,6 +319,8 @@ func reset_at(at: Vector3) -> void:
 	grapple_by = -1
 	grapple_direction = Vector3.ZERO
 	grapple_progress = 0
+	grab_prepare_time = 0
+	grab_prepare_target = -1
 	thrown_fall = false
 	impulse = Vector3.ZERO
 	action_remaining = 0
@@ -363,7 +375,8 @@ func receive_throw(direction: Vector3, variant: String) -> void:
 	health = maxf(0,health-30)
 	health_delay = 4
 	impulse += direction*6
-	fall_direction = -1 if variant=="slam" else 1
+	if variant=="toss": visual.rotation.x = wrapf(visual.rotation.x,-PI,PI)
+	fall_direction = -1 if variant in ["slam","toss","nelson"] else 1
 	knock_down()
 	thrown_fall = true
 

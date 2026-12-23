@@ -6,7 +6,7 @@ import { NodeIO } from '@gltf-transform/core';
 
 const folder=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../assets/heroes');
 const clips=['idle','run','punch','hook','kick','block','dodge','hit','celebrate','fall','grapple','grabbed',
-  'jump','jumpkick','slam','slammed','trip','tripped'];
+  'jump','jumpkick','slam','slammed','trip','tripped','headbutt','headbutt_turn','uppercut','backfist','nelson','nelsoned','toss','tossed'];
 const materials=['Skin','FaceSkin','Blush','Lid','EyeWhite','Iris','Pupil','Mouth',
   'Hair','HairLight','Brow','Kit','KitPanel','KitTrim','Shorts','Socks','Boot','Sole','Wrap','WrapTrim'];
 const io=new NodeIO();

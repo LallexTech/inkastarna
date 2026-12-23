@@ -34,8 +34,13 @@ var held: Dictionary = {}
 var pending: Dictionary = {}
 var world_touches: Dictionary = {}
 var gestures: Array[Dictionary] = []
+var touch_picker: Callable
+var grab_warning: float = 0
+var touch_guide: Dictionary = {}
+var last_touch_button: String = ""
+var last_touch_position: Vector2 = Vector2.ZERO
 var menu_open: bool = false
-const HOLD_MS := 550
+const HOLD_MS := 300
 const DRAG_DISTANCE := 18.0
 var font: Font = ThemeDB.fallback_font
 const DARK := Color("#122337")
@@ -98,9 +103,16 @@ func collect_holds() -> void:
 	for index: Variant in world_touches.keys():
 		var touch: Dictionary = world_touches[index]
 		if not touch["dragged"] and not touch["sent"] and now-int(touch["time"])>=HOLD_MS:
-			gestures.append({"position":touch["start"],"hold":true})
+			if not str(touch["intent"].get("kind","" )).begins_with("self_"):
+				gestures.append({"position":touch["start"],"hold":true,"intent":touch["intent"]})
 			touch["sent"] = true
 			world_touches[index] = touch
+
+func grab_held() -> bool:
+	for touch: Dictionary in world_touches.values():
+		if not touch["dragged"] and str(touch["intent"].get("kind","" )).begins_with("self_") and Time.get_ticks_msec()-int(touch["time"])>=HOLD_MS:
+			return true
+	return false
 
 func take_gestures() -> Array[Dictionary]:
 	collect_holds()
@@ -113,6 +125,7 @@ func _input(event: InputEvent) -> void:
 		var touch := event as InputEventScreenTouch
 		touch_seen = true
 		if touch.pressed and not touch.canceled:
+			last_touch_position = touch.position
 			if phase == FutsalRules.Phase.FINISHED:
 				pending["restart"] = true
 				return
@@ -120,11 +133,13 @@ func _input(event: InputEvent) -> void:
 			for button: Dictionary in button_specs():
 				if touch.position.distance_to(button["at"]) < float(button["r"])+8:
 					var id: String = button["id"]
+					last_touch_button = id
 					if id == "menu":
 						menu_open = not menu_open
 					else:
 						held[touch.index] = id
-						if id != "guard": pending[id] = true
+						if id == "guard": pending["guard_tap"] = true
+						else: pending[id] = true
 						if menu_open: menu_open = false
 					used = true
 					break
@@ -137,7 +152,8 @@ func _input(event: InputEvent) -> void:
 				stick_center = touch.position
 				touch_move = Vector2.ZERO
 			elif touch.position.y > 125:
-				world_touches[touch.index] = {"start":touch.position,"last":touch.position,"time":Time.get_ticks_msec(),"dragged":false,"sent":false}
+				var intent: Dictionary = touch_picker.call(touch.position) if touch_picker.is_valid() else {}
+				world_touches[touch.index] = {"start":touch.position,"last":touch.position,"time":Time.get_ticks_msec(),"dragged":false,"sent":false,"intent":intent}
 		else:
 			if touch.index == stick_id:
 				stick_id = -1
@@ -146,7 +162,7 @@ func _input(event: InputEvent) -> void:
 			if world_touches.has(touch.index):
 				var tracked: Dictionary = world_touches[touch.index]
 				if not touch.canceled and not tracked["dragged"] and not tracked["sent"]:
-					gestures.append({"position":tracked["start"],"hold":Time.get_ticks_msec()-int(tracked["time"])>=HOLD_MS})
+					gestures.append({"position":tracked["start"],"hold":Time.get_ticks_msec()-int(tracked["time"])>=HOLD_MS,"intent":tracked["intent"]})
 				world_touches.erase(touch.index)
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
@@ -227,6 +243,17 @@ func _draw() -> void:
 		text_at(message,Vector2(cx-265,153),530,29,GOLD)
 		text_at(submessage,Vector2(cx-265,181),530,15)
 	if touch_seen:
+		if touch_guide.has("base"):
+			var base: Vector2 = touch_guide["base"]
+			var top: Vector2 = touch_guide["top"]
+			var upper := base.lerp(top,.74)
+			var lower := base.lerp(top,.23)
+			for guide: Dictionary in [{"at":upper,"label":"SLAG"},{"at":lower,"label":"SPARK"}]:
+				var at: Vector2 = guide["at"]
+				var label_at := at-Vector2(92,11)
+				draw_line(label_at+Vector2(48,11),at,Color(1,.83,.47,.65),1.5,true)
+				panel(Rect2(label_at,Vector2(48,22)),Color(0.055,0.10,0.16,0.78))
+				text_at(guide["label"],label_at+Vector2(0,15),48,12,GOLD)
 		var center := stick_center if stick_id >= 0 else Vector2(110,size.y-112)
 		draw_circle(center,77,Color(0.04,0.10,0.18,0.60))
 		draw_arc(center,77,0,TAU,48,Color("#c1d0df"),2,true)
@@ -236,11 +263,20 @@ func _draw() -> void:
 			var rad: float = spec["r"]
 			var id: String = spec["id"]
 			draw_circle(at,rad,Color(0.94,0.69,0.27,0.87) if id in ["shoot","heavy"] else Color(0.08,0.15,0.23,0.84))
-			draw_arc(at,rad,0,TAU,40,Color("#c1d0df"),2,true)
-			text_at(spec["label"],at+Vector2(-rad,5),rad*2,15,DARK if id in ["shoot","heavy"] else LIGHT)
-		text_at("Tryck på rival · håll för kast · dra för kamera",Vector2(cx-225,size.y-18),450,16,LIGHT)
+			draw_arc(at,rad,0,TAU,40,GOLD if id=="guard" and grab_warning>0 else Color("#c1d0df"),4 if id=="guard" and grab_warning>0 else 2,true)
+			if id=="guard":
+				var shield := PackedVector2Array([at+Vector2(-9,-12),at+Vector2(9,-12),at+Vector2(8,0),at+Vector2(0,6),at+Vector2(-8,0)])
+				draw_colored_polygon(shield,GOLD if grab_warning>0 else LIGHT)
+				text_at("BLOCK",at+Vector2(-rad,20),rad*2,12)
+			else: text_at(spec["label"],at+Vector2(-rad,5),rad*2,15,DARK if id in ["shoot","heavy"] else LIGHT)
+		panel(Rect2(cx-278,size.y-38,556,34),Color(0.055,0.10,0.16,0.90))
+		text_at("Ben: spark/skott · huvud: slag · håll dig själv: grepp",Vector2(cx-275,size.y-15),550,16,LIGHT)
 	else:
 		panel(Rect2(cx-410,size.y-52,820,34),Color(0.055,0.10,0.16,0.90))
 		var help: String = "WASD Move · J/K Fight · L Block · H Jump · U Grab · T Lock · E Dodge" if duel else "WASD Move · SPACE Shoot · F Pass · J/K Fight · L Block · H Jump · U Grab · T Lock · TAB Switch"
 		text_at(help,Vector2(cx-405,size.y-29),810,15)
 		text_at(camera_name+" · R Restart · G Quality",Vector2(15,size.y-15),240,12,Color("#9eb2c7"),HORIZONTAL_ALIGNMENT_LEFT)
+	if grab_warning>0:
+		panel(Rect2(cx-160,205,320,44),Color(0.40,0.12,0.08,0.96))
+		text_at("GREPP!  ·  BLOCKERA" if touch_seen else "GRAB!  ·  BLOCK (L)",Vector2(cx-155,230),310,19,GOLD)
+		draw_rect(Rect2(cx-145,238,290*clampf(grab_warning/.4,0,1),4),GOLD)
