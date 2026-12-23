@@ -13,6 +13,11 @@ var hud: FutsalHUD
 var audio: FutsalAudio
 var selected: FutsalAthlete
 var locked_target: FutsalAthlete
+var touch_last_slot: int = -1
+var touch_last_time: int = 0
+var touch_combo: int = 0
+var last_touch_gesture: String = ""
+var touch_gesture_count: int = 0
 var scorer: FutsalAthlete
 var challenger: FutsalAthlete
 var home_fighter: FutsalAthlete
@@ -187,6 +192,51 @@ func update_target_lock() -> void:
 			best_score = score
 			locked_target = p
 
+func touch_rival(point: Vector2) -> FutsalAthlete:
+	var best: FutsalAthlete = null
+	var best_distance := INF
+	for p in players:
+		if not valid_lock(p) or p.down_time>0: continue
+		var base := p.global_position+Vector3.UP*p.jump_height
+		var top := base+Vector3.UP*(2.25*p.body_dimensions.y)
+		if camera.is_position_behind(base) or camera.is_position_behind(top): continue
+		var a := camera.unproject_position(base)
+		var b := camera.unproject_position(top)
+		var nearest_point := Geometry2D.get_closest_point_to_segment(point,a,b)
+		var distance := point.distance_to(nearest_point)
+		var tolerance := clampf(a.distance_to(b)*.23,24,80)
+		if distance<=tolerance:
+			var score := distance/tolerance+camera.global_position.distance_to(base)*.002
+			if score<best_distance:
+				best_distance = score
+				best = p
+	return best
+
+func process_touch_gestures() -> void:
+	var gestures := hud.take_gestures()
+	if rules.phase not in [FutsalRules.Phase.FOOTBALL,FutsalRules.Phase.DUEL] or selected==null: return
+	for gesture: Dictionary in gestures:
+		last_touch_gesture = "hold" if bool(gesture["hold"]) else "tap"
+		touch_gesture_count += 1
+		var rival := touch_rival(gesture["position"])
+		if rival==null and valid_lock(locked_target): rival = locked_target
+		if rival==null:
+			var nearby := closest_rival(selected)
+			if nearby!=null and flat(nearby.global_position-selected.global_position).length()<=2.25:
+				rival = nearby
+		if not valid_lock(rival): continue
+		locked_target = rival
+		var distance := flat(rival.global_position-selected.global_position).length()
+		if bool(gesture["hold"]):
+			if distance<=1.55: hud.pending["grab"] = true
+		elif distance<=2.25:
+			var now := Time.get_ticks_msec()
+			if touch_last_slot==rival.slot and now-touch_last_time<900: touch_combo += 1
+			else: touch_combo = 1
+			touch_last_slot = rival.slot
+			touch_last_time = now
+			hud.pending["fight_heavy" if touch_combo%3==0 or selected.jump_height>.22 else "light"] = true
+
 func begin_grab(p: FutsalAthlete, target: FutsalAthlete) -> bool:
 	if p.cooldown>0 or p.stunned>0 or p.down_time>0 or p.jump_height>0 or p.stamina<24 or p.grapple_by>=0 or p.grapple_target>=0: return false
 	p.stamina -= 24
@@ -199,7 +249,11 @@ func begin_grab(p: FutsalAthlete, target: FutsalAthlete) -> bool:
 	if direction.length_squared()<.001: direction = p.facing
 	var approach := maxf(0,offset.length()-p.contact_radius()-target.contact_radius()-.10)
 	p.global_position += direction*approach
-	p.grapple_time = .95
+	var variant := "slam" if p.grapple_count%2==0 else "trip"
+	p.grapple_count += 1
+	p.grapple_variant = variant
+	p.grapple_duration = 1.15 if variant=="slam" else .95
+	p.grapple_time = p.grapple_duration
 	p.grapple_target = target.slot
 	p.grapple_direction = direction
 	p.facing = direction
@@ -210,18 +264,22 @@ func begin_grab(p: FutsalAthlete, target: FutsalAthlete) -> bool:
 	target.blocking = false
 	target.grapple_by = p.slot
 	target.velocity = Vector3.ZERO
-	target.action("grabbed",.95)
+	p.action(variant,p.grapple_duration)
+	target.grapple_variant = variant
+	target.grapple_progress = 0
+	target.action("slammed" if variant=="slam" else "tripped",p.grapple_duration)
 	return true
 
 func tick_grapples(delta: float) -> void:
 	for p in players:
 		if p.grapple_target<0: continue
 		p.grapple_time = maxf(0,p.grapple_time-delta)
-		if p.grapple_time>0: continue
 		var target := players[p.grapple_target]
+		target.grapple_progress = 1-p.grapple_time/maxf(.01,p.grapple_duration)
+		if p.grapple_time>0: continue
 		if target.grapple_by==p.slot:
 			target.grapple_by = -1
-			target.receive_throw(p.grapple_direction)
+			target.receive_throw(p.grapple_direction,p.grapple_variant)
 			impact_effect(target.global_position+Vector3.UP*.6,true)
 			audio.play_sound("hit")
 		p.grapple_target = -1
@@ -239,8 +297,9 @@ func online_step(delta: float) -> void:
 	var heavy := hud.pressed("heavy")
 	var shoot := hud.pressed("shoot")
 	var pass_ball := hud.pressed("pass")
-	online.submit({"x":move.x,"z":move.z,"guard":hud.down("guard"),"sprint":hud.down("sprint"),
+	online.submit({"x":move.x,"z":move.z,"guard":hud.down("guard"),"sprint":hud.sprinting(),
 		"jump":hud.pressed("jump"),"grab":hud.pressed("grab"),"targetSlot":locked_target.slot if locked_target!=null else -1,
+		"fightHeavy":hud.pressed("fight_heavy"),
 		"light":light or (duel and pass_ball),"heavy":heavy or (duel and shoot),
 		"shoot":shoot and not duel,"pass":pass_ball and not duel,"dodge":hud.pressed("dodge"),
 		"special":hud.pressed("special"),"switch":hud.pressed("switch")},delta)
@@ -303,6 +362,8 @@ func online_step(delta: float) -> void:
 		p.jump_height = float(entry.get("jumpHeight",0))
 		p.grapple_target = int(entry.get("grappleTarget",-1))
 		p.grapple_by = int(entry.get("grappleBy",-1))
+		p.grapple_variant = str(entry.get("grappleVariant","slam"))
+		p.grapple_progress = float(entry.get("grappleProgress",0))
 		p.penalty = float(entry.get("penalty",0))
 		p.ability_cooldown = float(entry.get("boostCooldown",0))
 		var human_name := str(entry.get("name",""))
@@ -317,13 +378,12 @@ func online_step(delta: float) -> void:
 		p.stunned = float(entry.get("stun",0))
 		p.down_time = float(entry.get("downTime",0))
 		p.down_duration = float(entry.get("downDuration",0))
+		p.thrown_fall = bool(entry.get("thrownFall",false))
 		p.fall_direction = float(entry.get("fallDir",-1))
 		p.hit_sequence = int(entry.get("hitSeq",0))
-		p.update_reaction_pose(delta)
 		var clip := str(entry.get("clip","idle"))
 		p.air_attack = clip == "jumpkick"
-		if clip == "jumpkick": clip = "kick"
-		elif clip == "jump": clip = "idle"
+		p.update_reaction_pose(delta)
 		if clip == "fall":
 			p.play_clip("hit" if p.down_duration-p.down_time < .22 else "idle")
 		elif clip != p.current_animation:
@@ -402,6 +462,7 @@ func _physics_process(delta: float) -> void:
 	if hud.pressed("quality"):
 		quality_override = 1 if quality_override < 0 else (0 if quality_override == 1 else -1)
 		if quality_override >= 0: apply_render_quality(quality_override == 1)
+	process_touch_gestures()
 	update_target_lock()
 	if online != null:
 		online_step(delta)
@@ -446,11 +507,20 @@ func publish_smoke() -> void:
 	smoke_timer = .1
 	var positions: Array = []
 	for p in players: positions.append([p.global_position.x,p.global_position.z])
+	var touch_points: Array = []
+	for p in players:
+		if not valid_lock(p): continue
+		var point := p.global_position+Vector3.UP*(1.15*p.body_dimensions.y+p.jump_height)
+		if camera.is_position_behind(point): continue
+		var screen := camera.unproject_position(point)
+		if screen.y>125 and Rect2(Vector2.ZERO,hud.size).has_point(screen):
+			touch_points.append({"slot":p.slot,"x":screen.x,"y":screen.y})
 	var state := {"phase":rules.phase,"clock":rules.clock,"players":players.size(),
 		"x":selected.global_position.x,"z":selected.global_position.z,"selected":selected.slot,
 		"health":selected.health,"guardEnergy":selected.guard_energy,"jumpHeight":selected.jump_height,
 		"target":locked_target.slot if locked_target!=null else -1,"grappleTarget":selected.grapple_target,
-		"score":rules.score,"positions":positions,"online":online!=null and online.connected,
+		"score":rules.score,"positions":positions,"touchPoints":touch_points,
+		"lastGesture":last_touch_gesture,"gestureCount":touch_gesture_count,"online":online!=null and online.connected,
 		"tick":online_tick,"animation":selected.current_animation,"camera":hud.camera_name,"fps":Engine.get_frames_per_second(),"lowQuality":low_quality,
 		"networkStatus":online.status if online!=null else "offline"}
 	JavaScriptBridge.eval("window.__inkastarnaSmoke = "+JSON.stringify(state))
@@ -487,7 +557,7 @@ func football_step(delta: float) -> void:
 		var intent: Vector3
 		if p == selected:
 			intent = move
-			p.drive(intent,hud.down("sprint"),hud.down("guard"),delta)
+			p.drive(intent,hud.sprinting(),hud.down("guard"),delta)
 			if valid_lock(locked_target): p.face_target(locked_target,delta)
 			if hud.pressed("jump"): p.jump()
 			if hud.pressed("grab"): begin_grab(p,attack_target(p,false))
@@ -496,6 +566,7 @@ func football_step(delta: float) -> void:
 			if human_shoot: kick_ball(p,false)
 			if human_pass: kick_ball(p,true)
 			if human_light and not human_pass: perform_attack(p,false,false)
+			if hud.pressed("fight_heavy"): perform_attack(p,true,false)
 			if human_heavy:
 				if not kick_ball(p,false,9.0):
 					perform_attack(p,true,false)
@@ -534,7 +605,7 @@ func ball_distance(p: FutsalAthlete) -> float:
 	return flat(ball.global_position-p.global_position).length()
 
 func kick_ball(p: FutsalAthlete, passing: bool, power: float = 18.0) -> bool:
-	if ball_distance(p)>1.42 or ball.global_position.y>1.3 or p.cooldown>0 or possession_lock>0 or p.stunned>0: return false
+	if p.jump_height>1.3 or ball_distance(p)>1.42 or ball.global_position.y>1.3 or p.cooldown>0 or possession_lock>0 or p.stunned>0: return false
 	var attack_x: float = 1 if p.team==0 else -1
 	var target := Vector3(attack_x*13.9,0,clampf(p.global_position.z*0.12,-0.9,0.9))
 	if passing:
@@ -649,7 +720,7 @@ func duel_step(delta: float) -> void:
 	var home_free := home_fighter.grapple_by<0 and home_fighter.grapple_target<0
 	var away_free := away_fighter.grapple_by<0 and away_fighter.grapple_target<0
 	if home_free:
-		home_fighter.drive(move,hud.down("sprint"),hud.down("guard"),delta)
+		home_fighter.drive(move,hud.sprinting(),hud.down("guard"),delta)
 		if valid_lock(locked_target): home_fighter.face_target(locked_target,delta)
 		if hud.pressed("jump"): home_fighter.jump()
 	ai_attack_timer-=delta
@@ -662,7 +733,7 @@ func duel_step(delta: float) -> void:
 	if home_free:
 		if hud.pressed("grab"): begin_grab(home_fighter,away_fighter)
 		if hud.pressed("light") or hud.pressed("pass"): perform_attack(home_fighter,false,true)
-		if hud.pressed("heavy") or hud.pressed("shoot"): perform_attack(home_fighter,true,true)
+		if hud.pressed("heavy") or hud.pressed("shoot") or hud.pressed("fight_heavy"): perform_attack(home_fighter,true,true)
 		if hud.pressed("dodge"): home_fighter.dodge(move)
 		if hud.pressed("special"): home_fighter.activate_boost()
 	if ai_attack_timer<=0 and gap.length()<1.8:
@@ -745,8 +816,8 @@ func update_camera(delta: float) -> void:
 		if toward.length_squared()>.01:
 			camera_yaw = lerp_angle(camera_yaw,atan2(toward.x,toward.z),minf(1,delta*8))
 	var forward := Vector3(sin(camera_yaw),0,cos(camera_yaw))
-	var target := focus.global_position+Vector3.UP*1.22+forward*.85
-	var desired := focus.global_position-forward*3.65+forward.cross(Vector3.UP)*.52+Vector3.UP*1.95
+	var target := focus.global_position+Vector3.UP*(1.22+focus.jump_height*.85)+forward*.85
+	var desired := focus.global_position-forward*3.65+forward.cross(Vector3.UP)*.52+Vector3.UP*(1.95+focus.jump_height*.65)
 	if rules.phase == FutsalRules.Phase.DUEL and home_fighter != null and away_fighter != null:
 		var midpoint := (home_fighter.global_position+away_fighter.global_position)*.5
 		var axis := flat(away_fighter.global_position-home_fighter.global_position).normalized()
