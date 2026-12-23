@@ -71,29 +71,63 @@ try {
  await page.screenshot({path:path.join(output,'desktop-match.png')});
  await page.keyboard.press('v');
  await page.waitForFunction(()=>window.__inkastarnaSmoke?.camera==='BROADCAST',{},{timeout:10000});
+ await page.close();
  const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  await mobile.goto('http://127.0.0.1:'+server.address().port+'/?smoke=1');
  await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.players===10,{},{timeout:90000});
  const canvas=await mobile.locator('canvas').boundingBox();
- const screenPoint=async()=>{
-   await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.touchPoints.some(p=>p.x>240&&p.x<940&&p.y>135&&p.y<480),{},{timeout:30000});
-   const points=await mobile.evaluate(()=>window.__inkastarnaSmoke.touchPoints);
-   const p=points.find(p=>p.x>240&&p.x<940&&p.y>135&&p.y<480);
-   return {x:canvas.x+p.x/1280*canvas.width,y:canvas.y+p.y/720*canvas.height};
+ const viewport=await mobile.evaluate(()=>window.__inkastarnaSmoke.viewport);
+ const canvasScale=Math.min(canvas.width/viewport[0],canvas.height/viewport[1]);
+ const canvasPoint=p=>({x:canvas.x+(canvas.width-viewport[0]*canvasScale)/2+p.x*canvasScale,
+   y:canvas.y+(canvas.height-viewport[1]*canvasScale)/2+p.y*canvasScale});
+ const buttonPoint=async id=>canvasPoint(await mobile.evaluate(id=>window.__inkastarnaSmoke.buttons.find(b=>b.id===id),id));
+ await mobile.waitForTimeout(700);
+ const intentPoint=async kind=>{
+   await mobile.waitForFunction(k=>window.__inkastarnaSmoke?.intentPoints.some(p=>p.kind===k),kind,{timeout:30000});
+   const point=await mobile.evaluate(k=>window.__inkastarnaSmoke.intentPoints.find(p=>p.kind===k),kind);
+   return canvasPoint(point);
  };
- let point=await screenPoint();
- await mobile.touchscreen.tap(point.x,point.y);
- await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastGesture==='tap'&&window.__inkastarnaSmoke?.target>=0,{},{timeout:15000});
- point=await screenPoint();
+ let own=await intentPoint('self_upper');
+ await mobile.touchscreen.tap(own.x,own.y);
+ try { await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastIntent==='self_upper'&&window.__inkastarnaSmoke?.animation==='headbutt',{},{timeout:15000}); }
+ catch(error){console.error('Upper touch state',await mobile.evaluate(()=>window.__inkastarnaSmoke));throw error;}
+ own=await intentPoint('self_leg');
+ await mobile.touchscreen.tap(own.x,own.y);
+ await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastIntent==='self_leg',{},{timeout:15000});
  const cdp=await mobile.context().newCDPSession(mobile);
+ own=await intentPoint('self_upper');
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...own,id:1}]});
+ await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.grabHeld===true,{},{timeout:15000});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ const shield=await buttonPoint('guard');
+ await mobile.touchscreen.tap(shield.x,shield.y);
+ try { await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastButton==='guard'&&window.__inkastarnaSmoke?.guardTapTime>0,{},{timeout:15000}); }
+ catch(error){console.error('Shield state',await mobile.evaluate(()=>window.__inkastarnaSmoke));throw error;}
+ const screenPoint=async()=>{
+   await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.intentPoints.some(p=>p.kind==='rival'&&p.x>240&&p.x<940&&p.y>135&&p.y<480),{},{timeout:30000});
+   const points=await mobile.evaluate(()=>window.__inkastarnaSmoke.intentPoints);
+   const p=points.find(p=>p.kind==='rival'&&p.x>240&&p.x<940&&p.y>135&&p.y<480);
+   return canvasPoint(p);
+ };
+ for(let attempt=0;attempt<5;attempt++){
+   const point=await screenPoint();
+   await mobile.touchscreen.tap(point.x,point.y);
+   try {await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastIntent==='rival'&&window.__inkastarnaSmoke?.target>=0,{},{timeout:1500});break;}
+   catch(error){if(attempt===4)throw error;}
+ }
+ const point=await screenPoint();
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
  await mobile.waitForTimeout(800);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
- await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastGesture==='hold',{},{timeout:15000});
+ await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastGesture==='hold'&&window.__inkastarnaSmoke?.lastIntent==='rival',{},{timeout:15000});
  await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.clock<176,{},{timeout:30000});
+ if(!await mobile.evaluate(()=>window.__inkastarnaSmoke.buttons.some(b=>b.id==='switch'))){
+   await mobile.reload();
+   await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.players===10,{},{timeout:90000});
+ }
  const mobileBefore=await mobile.evaluate(()=>window.__inkastarnaSmoke.selected);
- // The 1280x720 game canvas scales to 693.3x390 in this landscape viewport.
- await mobile.touchscreen.tap(625,348);
+ const switchButton=await buttonPoint('switch');
+ await mobile.touchscreen.tap(switchButton.x,switchButton.y);
  await mobile.waitForFunction(previous=>window.__inkastarnaSmoke?.selected!==previous,mobileBefore,{timeout:10000});
  await mobile.screenshot({path:path.join(output,'mobile-match.png')});
  console.log('Godot Web smoke passed; desktop and mobile-layout screenshots saved to '+output);

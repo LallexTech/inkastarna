@@ -193,6 +193,8 @@ test("jump kicks have an airborne attack and land",()=>{
 test("a close grab holds both players, throws and preserves remaining health on recovery",()=>{
   const {game,a,b}=combatPair();
   send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
+  assert.equal(a.grabPrepareTarget,5);assert.ok(a.grabPrepareTime>0&&a.grabPrepareTime<=.4);
+  for(let i=0;i<9;i++)stepMatch(game);
   assert.equal(a.grappleTarget,5);assert.equal(b.grappleBy,0);
   assert.equal(b.clip,"slammed");assert.equal(a.clip,"slam");
   const x=b.x;
@@ -206,18 +208,56 @@ test("a close grab holds both players, throws and preserves remaining health on 
 test("successive grabs alternate throws and publish their animation progress",()=>{
   const {game,a,b}=combatPair();
   send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
-  for(let i=0;i<24;i++)stepMatch(game);
+  for(let i=0;i<33;i++)stepMatch(game);
   assert.equal(b.thrownFall,true);
   for(let i=0;i<110;i++)stepMatch(game);
   Object.assign(a,{x:-.65,z:0,fx:1,fz:0,cooldown:0});
   Object.assign(b,{x:.65,z:0,fx:-1,fz:0});
   send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
-  assert.equal(a.clip,"trip");assert.equal(b.clip,"tripped");
-  stepMatch(game);
+  for(let i=0;i<10;i++)stepMatch(game);
+  assert.equal(a.clip,"nelson");assert.equal(b.clip,"nelsoned");
   const rival=snapshot(game,0).players[5];
-  assert.equal(rival.grappleVariant,"trip");assert.ok(rival.grappleProgress>0);
-  for(let i=0;i<20;i++)stepMatch(game);
+  assert.equal(rival.grappleVariant,"nelson");assert.ok(rival.grappleProgress>0);
+  for(let i=0;i<24;i++)stepMatch(game);
   assert.ok(b.downTime>5.1&&b.thrownFall);
+});
+
+test("a shield tap blocks a grab during the 400ms warning",()=>{
+  const {game,a,b}=combatPair();
+  send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
+  for(let i=0;i<5;i++)stepMatch(game);
+  send(game,"b",{guard:true});stepMatch(game);
+  for(let i=0;i<4;i++){send(game,"b",{guard:true});stepMatch(game);}
+  assert.equal(b.grappleBy,-1);assert.equal(b.hp,100);
+  assert.ok(b.guardEnergy<78&&a.stun>0);
+});
+
+test("air toss and trip use distinct paired clips and knockdowns",()=>{
+  for(const [count,variant,victim] of [[2,"toss","tossed"],[3,"trip","tripped"]]){
+    const {game,a,b}=combatPair();a.grappleCount=count;
+    send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
+    for(let i=0;i<10;i++)stepMatch(game);
+    assert.equal(a.clip,variant);assert.equal(b.clip,victim);
+    assert.equal(snapshot(game,0).players[5].grappleVariant,variant);
+    for(let i=0;i<35&&b.downTime===0;i++)stepMatch(game);
+    assert.ok(b.thrownFall&&b.downTime>5.3);
+  }
+});
+
+test("touch actions select the intended strike, shot and teammate",()=>{
+  const {game,a,b}=combatPair();
+  send(game,"a",{headbutt:true,targetSlot:5});stepMatch(game);
+  assert.equal(a.clip,"headbutt");assert.ok(b.hp<100);
+  a.cooldown=0;send(game,"a",{headbutt:true,targetSlot:5});stepMatch(game);
+  assert.equal(a.clip,"headbutt_turn");
+  a.cooldown=0;game.ball.x=a.x+.5;game.ball.z=a.z;
+  send(game,"a",{touchLeg:true});stepMatch(game);
+  assert.equal(game.ball.last,0);assert.ok(Math.hypot(game.ball.vx,game.ball.vz)>10);
+  a.cooldown=0;const teammate=game.players[2];
+  Object.assign(teammate,{penalty:0,x:a.x,z:a.z+5});
+  game.ball.x=a.x;game.ball.z=a.z;
+  send(game,"a",{pass:true,passSlot:2});stepMatch(game);
+  assert.ok(game.ball.vz>10&&Math.abs(game.ball.vx)<1);
 });
 
 test("a high jump clears another player while ground contacts still apply",async()=>{
