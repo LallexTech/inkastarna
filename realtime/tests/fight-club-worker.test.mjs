@@ -50,3 +50,41 @@ test("Worker synchronizes two authenticated 3D clients", {skip:!worker||!secret}
     assert.equal(rejected,401);
   }finally{for(const socket of sockets)socket.terminate();}
 });
+
+test("a room accepts ten live clients and rejects an eleventh", {skip:!worker||!secret}, async()=>{
+  const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const room=Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join("");
+  const url=worker.replace(/\/$/,"")+"/fight-club/room/"+room+"/ws";
+  const sockets=[];
+  function connect(id) {
+    const data=Buffer.from(JSON.stringify({roomId:room,playerId:id,characterId:id,name:id,
+      team:"inkastarna",game:"fight-club",gameProfile:{speed:3,acceleration:3,size:3,tackling:3,abilityId:null},
+      exp:Math.floor(Date.now()/1000)+45})).toString("base64url");
+    const ticket=data+"."+createHmac("sha256",secret).update(data).digest("base64url");
+    const socket=new WebSocket(url,["inkastarna.fight.v1","fight-ticket."+ticket],{origin});
+    sockets.push(socket);
+    return socket;
+  }
+  try {
+    const slots=new Set();
+    for(let i=0;i<10;i++){
+      const s=connect("qa"+i);
+      const state=await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error("State timeout")),10000);
+        s.once("message",m=>{clearTimeout(timer);resolve(JSON.parse(m.toString()));});
+        s.once("error",e=>{clearTimeout(timer);reject(e);});
+        s.once("unexpected-response",(_r,res)=>{clearTimeout(timer);res.resume();s.terminate();reject(Error("HTTP "+res.statusCode));});
+      });
+      slots.add(state.slot);
+    }
+    assert.equal(slots.size,10);
+    const extra=connect("extra");
+    const status=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error("Capacity response timeout")),10000);
+      extra.once("unexpected-response",(_r,res)=>{clearTimeout(timer);res.resume();extra.terminate();resolve(res.statusCode);});
+      extra.once("error",()=>{});
+      extra.once("open",()=>{clearTimeout(timer);reject(Error("Eleventh client accepted"));});
+    });
+    assert.equal(status,409);
+  }finally{for(const socket of sockets)socket.terminate();}
+});

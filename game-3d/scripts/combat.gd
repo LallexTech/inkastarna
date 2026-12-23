@@ -2,7 +2,7 @@ class_name FutsalCombat
 extends RefCounted
 
 static func attack(attacker: FutsalAthlete, target: FutsalAthlete, heavy: bool, duel: bool) -> bool:
-	if attacker.cooldown > 0 or attacker.stunned > 0 or attacker.penalty > 0:
+	if attacker.cooldown > 0 or attacker.stunned > 0 or attacker.penalty > 0 or attacker.down_time > 0:
 		return false
 	if attacker.stamina < (14.0 if heavy else 5.0):
 		return false
@@ -12,7 +12,7 @@ static func attack(attacker: FutsalAthlete, target: FutsalAthlete, heavy: bool, 
 	attacker.combo_time = 1.1
 	var move: String = "kick" if heavy else ("hook" if attacker.combo%2==0 else "punch")
 	attacker.action(move,0.55 if heavy else 0.40)
-	if target == null or target.penalty > 0 or attacker.team == target.team:
+	if target == null or target.penalty > 0 or target.down_time > 0 or attacker.team == target.team:
 		return false
 	if target.dodge_window > 0: return false
 	var offset := target.global_position-attacker.global_position

@@ -17,9 +17,16 @@ var challenger: FutsalAthlete
 var home_fighter: FutsalAthlete
 var away_fighter: FutsalAthlete
 var ai_attack_timer: float = 0.0
+var football_contact_timer: float = 0.0
 var status_message: String = ""
 var status_time: float = 0
 var low_quality: bool = false
+var quality_override: int = -1
+var quality_elapsed: float = 0
+var quality_frames: int = 0
+var quality_warmup: float = 4
+var quality_good_windows: int = 0
+var quality_bad_windows: int = 0
 var camera_center: Vector3 = Vector3.ZERO
 var possession_lock: float = 0.0
 var profile_status: String = "OFFLINE ROSTER"
@@ -86,7 +93,7 @@ func _ready() -> void:
 			ball.freeze = true
 			ball.collision_layer = 0
 			ball.collision_mask = 0
-		request_roster()
+		if online == null: request_roster()
 
 func request_roster() -> void:
 	var origin: Variant = JavaScriptBridge.eval("window.location.origin")
@@ -228,15 +235,23 @@ func online_step(delta: float) -> void:
 		p.ability_cooldown = float(entry.get("boostCooldown",0))
 		var human_name := str(entry.get("name",""))
 		p.display_name = human_name if bool(entry.get("human",false)) and not human_name.is_empty() else model.capitalize()
-		p.label.text = p.display_name
+		if p.label.text != p.display_name: p.label.text = p.display_name
 		var present := p.penalty <= 0 and (next_phase not in [2,3] or p == home_fighter or p == away_fighter)
 		if p.visible != present:
 			p.set_present(present)
 			p.collision_layer = 0
 			p.collision_mask = 0
 		p.selected_ring.visible = p == selected and present
+		p.stunned = float(entry.get("stun",0))
+		p.down_time = float(entry.get("downTime",0))
+		p.down_duration = float(entry.get("downDuration",0))
+		p.fall_direction = float(entry.get("fallDir",-1))
+		p.hit_sequence = int(entry.get("hitSeq",0))
+		p.update_reaction_pose(delta)
 		var clip := str(entry.get("clip","idle"))
-		if clip != p.current_animation:
+		if clip == "fall":
+			p.play_clip("hit" if p.down_duration-p.down_time < .22 else "idle")
+		elif clip != p.current_animation:
 			var duration := float(entry.get("clipTime",0))
 			if duration > 0 and clip not in ["idle","run","block"]: p.action(clip,duration)
 			else: p.play_clip(clip)
@@ -245,9 +260,40 @@ func online_step(delta: float) -> void:
 	ball.global_position = ball_target if snap else ball.global_position.lerp(ball_target,minf(1,delta*20))
 	ball.visible = next_phase != 2 and next_phase != 3
 
+func apply_render_quality(reduced: bool) -> void:
+	if low_quality == reduced: return
+	low_quality = reduced
+	get_viewport().scaling_3d_scale = .72 if reduced else 1.0
+	var key := arena.get_node_or_null("CourtKeyLight") as DirectionalLight3D
+	if key != null: key.shadow_enabled = not reduced
+
+func _process(delta: float) -> void:
+	if quality_override >= 0: return
+	if quality_warmup > 0:
+		quality_warmup -= delta
+		return
+	if delta > .25:
+		quality_elapsed = 0
+		quality_frames = 0
+		return
+	quality_elapsed += delta
+	quality_frames += 1
+	if quality_elapsed < 2: return
+	var fps := float(quality_frames)/quality_elapsed
+	quality_elapsed = 0
+	quality_frames = 0
+	quality_bad_windows = quality_bad_windows+1 if fps < 44 else 0
+	quality_good_windows = quality_good_windows+1 if fps > 56 else 0
+	if quality_bad_windows >= 2:
+		apply_render_quality(true)
+		quality_bad_windows = 0
+	elif quality_good_windows >= 4:
+		apply_render_quality(false)
+		quality_good_windows = 0
+
 func _physics_process(delta: float) -> void:
 	if hud.pressed("leave") and OS.has_feature("web"):
-		JavaScriptBridge.eval("location.href='/fight-club/'")
+		JavaScriptBridge.eval("location.href='/fight-club/lobby'")
 		return
 	if hud.pressed("camera"):
 		camera_mode = CameraMode.BROADCAST if camera_mode != CameraMode.BROADCAST else CameraMode.FOLLOW
@@ -279,10 +325,8 @@ func _physics_process(delta: float) -> void:
 		get_tree().reload_current_scene()
 		return
 	if hud.pressed("quality"):
-		low_quality = not low_quality
-		get_viewport().scaling_3d_scale = 0.68 if low_quality else 1.0
-		for child in arena.get_children():
-			if child is DirectionalLight3D: child.shadow_enabled = not low_quality
+		quality_override = 1 if quality_override < 0 else (0 if quality_override == 1 else -1)
+		if quality_override >= 0: apply_render_quality(quality_override == 1)
 	if online != null:
 		online_step(delta)
 		update_camera(delta)
@@ -294,6 +338,8 @@ func _physics_process(delta: float) -> void:
 			hud.profile_status = online.status
 		publish_smoke()
 		return
+	var previous_positions := FutsalContacts.positions(players)
+	for p in players: p.tick_reaction(delta)
 	rules.tick(delta)
 	status_time = maxf(0,status_time-delta)
 	possession_lock = maxf(0,possession_lock-delta)
@@ -310,6 +356,8 @@ func _physics_process(delta: float) -> void:
 			ball.freeze = true
 			for p in players:
 				if p.penalty <= 0: p.play_clip("idle")
+	if rules.phase == FutsalRules.Phase.FOOTBALL or rules.phase == FutsalRules.Phase.DUEL:
+		FutsalContacts.resolve(players,previous_positions,rules.phase == FutsalRules.Phase.DUEL)
 	update_camera(delta)
 	update_hud()
 	publish_smoke()
@@ -324,11 +372,12 @@ func publish_smoke() -> void:
 	var state := {"phase":rules.phase,"clock":rules.clock,"players":players.size(),
 		"x":selected.global_position.x,"z":selected.global_position.z,"selected":selected.slot,
 		"score":rules.score,"positions":positions,"online":online!=null and online.connected,
-		"tick":online_tick,"animation":selected.current_animation,"camera":hud.camera_name,
+		"tick":online_tick,"animation":selected.current_animation,"camera":hud.camera_name,"fps":Engine.get_frames_per_second(),"lowQuality":low_quality,
 		"networkStatus":online.status if online!=null else "offline"}
 	JavaScriptBridge.eval("window.__inkastarnaSmoke = "+JSON.stringify(state))
 
 func football_step(delta: float) -> void:
+	football_contact_timer = maxf(0,football_contact_timer-delta)
 	for p in players:
 		if p.penalty > 0:
 			p.penalty = maxf(0,p.penalty-delta)
@@ -372,6 +421,11 @@ func football_step(delta: float) -> void:
 		else:
 			intent = FutsalAI.football_intent(p,ball.global_position,chaser_home if p.team==0 else chaser_away)
 			p.drive(intent,p == chaser_away or p == chaser_home,false,delta)
+			if football_contact_timer <= 0 and p.cooldown <= 0 and ball_distance(p)<2.3:
+				var rival := closest_rival(p)
+				if rival != null and flat(rival.global_position-p.global_position).length()<1.6:
+					perform_attack(p,p.slot%3==0,false)
+					football_contact_timer = .7
 			if p.cooldown <= 0 and ball_distance(p)<0.98 and possession_lock<=0:
 				var own_goal: bool = absf(ball.global_position.x) > 9.0 and signf(ball.global_position.x) == (-1.0 if p.team==0 else 1.0)
 				var attack_goal: bool = absf(p.global_position.x)>5.5 and signf(p.global_position.x)==(1.0 if p.team==0 else -1.0)
@@ -530,7 +584,7 @@ func duel_step(delta: float) -> void:
 func end_duel(loser: FutsalAthlete) -> void:
 	if rules.phase!=FutsalRules.Phase.DUEL: return
 	loser.penalty=penalty_seconds
-	loser.action("fall",0.9)
+	loser.knock_down()
 	var winner := away_fighter if loser==home_fighter else home_fighter
 	winner.action("celebrate",1.5)
 	# Ensure each team always retains at least one available player.

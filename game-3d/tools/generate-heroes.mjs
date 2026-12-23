@@ -9,7 +9,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const source = path.join(here, 'hero-source');
 const destination = path.join(here, '../assets/heroes');
 const io = new NodeIO();
-const variants = ['parted', 'buzzed', 'bearded', 'long', 'buns'];
+const variants = ['parted', 'buzzed', 'bearded', 'long', 'buns', 'slickback'];
 
 async function readSource() {
   const json = JSON.parse(fs.readFileSync(path.join(source, 'Superhero_Male_FullBody.gltf'), 'utf8'));
