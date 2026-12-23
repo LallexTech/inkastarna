@@ -41,6 +41,28 @@ func run() -> void:
 			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall"]:
 				check(p.animation.has_animation(clip),"Imported clip: "+p.model_id+"/"+clip)
 	# Exercise real match state transitions and combat.
+	# Resolve overlap and fast crossings using the same body sizes as the server.
+	var first: FutsalAthlete = game.players[0]
+	var second: FutsalAthlete = game.players[5]
+	first.global_position = Vector3(1,0,0)
+	second.global_position = Vector3(-1,0,0)
+	var previous := FutsalContacts.positions(game.players)
+	previous[0] = Vector2(-1,0)
+	previous[5] = Vector2(1,0)
+	FutsalContacts.resolve(game.players,previous,false)
+	check(first.global_position.x < second.global_position.x,"Fast players cannot cross")
+	check(first.global_position.distance_to(second.global_position) >= first.contact_radius()+second.contact_radius()-.001,"Bodies stay apart")
+	first.reset_at(first.home)
+	second.reset_at(second.home)
+	second.receive_hit(0,Vector3.RIGHT*8,true)
+	check(second.stunned > 0 and second.balance < 100,"Hit causes stagger")
+	second.receive_hit(0,Vector3.RIGHT*8,true)
+	check(second.down_time > 1,"Repeated hits cause knockdown")
+	second.tick_reaction(.35)
+	check(absf(second.visual.rotation.x)>1,"Knockdown has a visible pose")
+	second.tick_reaction(1.1)
+	check(second.down_time == 0 and absf(second.visual.rotation.x)<.01,"Player gets back up")
+	second.reset_at(second.home)
 	var human: FutsalAthlete = game.players[0]
 	var before: Vector3 = human.position
 	human.drive(Vector3.RIGHT,false,false,.1)

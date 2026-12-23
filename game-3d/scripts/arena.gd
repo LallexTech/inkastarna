@@ -217,10 +217,12 @@ func build_hall() -> void:
 	env.environment = world
 	add_child(env)
 	var light := DirectionalLight3D.new()
+	light.name = "CourtKeyLight"
 	light.rotation_degrees = Vector3(-60,-32,0)
 	light.light_energy = 0.72
 	light.shadow_enabled = true
-	light.directional_shadow_max_distance = 42
+	light.directional_shadow_max_distance = 25
+	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(light)
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-28,135,0)

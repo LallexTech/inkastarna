@@ -5,29 +5,29 @@ const HERO_STYLES := {
 	"tony": ["parted", "#e4ad85", "#dfc58c"],
 	"joel": ["buzzed", "#87513b", "#241a17"],
 	"ahmet": ["bearded", "#bd855f", "#30211e"],
-	"alexander": ["parted", "#dbab86", "#513b29"],
+	"alexander": ["slickback", "#dbab86", "#513b29"],
 	"teddy": ["buns", "#e2b693", "#6b4a32"],
 	"chrille": ["bearded", "#e6b994", "#8d5838"],
 	"jesper": ["long", "#ddb18d", "#99723d"],
 	"hampus": ["buzzed", "#d6a17b", "#43342e"],
-	"henrik": ["parted", "#e6b28c", "#7e5031"],
+	"henrik": ["slickback", "#e6b28c", "#7e5031"],
 	"roger": ["buns", "#d5a180", "#553b32"],
 	"frigolito-blue": ["bearded", "#e2b491", "#8d5033"],
 	"frigolito-red": ["bearded", "#e2b491", "#8d5033"],
 }
 const HERO_DIMENSIONS := {
-	"tony": Vector2(1.10,1.10),
+	"tony": Vector2(1.24,1.10),
 	"joel": Vector2(1.00,1.00),
-	"ahmet": Vector2(1.19,1.02),
-	"alexander": Vector2(1.01,1.04),
-	"teddy": Vector2(1.04,0.98),
-	"chrille": Vector2(1.00,1.03),
-	"jesper": Vector2(0.96,1.03),
-	"hampus": Vector2(1.02,0.99),
-	"henrik": Vector2(1.02,1.06),
-	"roger": Vector2(1.12,0.97),
-	"frigolito-blue": Vector2(0.91,1.13),
-	"frigolito-red": Vector2(0.91,1.13),
+	"ahmet": Vector2(1.34,.96),
+	"alexander": Vector2(1.06,1.05),
+	"teddy": Vector2(1.13,.98),
+	"chrille": Vector2(1.16,1.03),
+	"jesper": Vector2(.98,1.06),
+	"hampus": Vector2(1.02,1.10),
+	"henrik": Vector2(1.08,1.06),
+	"roger": Vector2(1.25,.97),
+	"frigolito-blue": Vector2(1.12,1.13),
+	"frigolito-red": Vector2(1.12,1.13),
 }
 const FACE_DIMENSIONS := {
 	"tony": Vector3(1.02,1.02,1.00),
@@ -78,6 +78,14 @@ var label: Label3D
 var model_id: String = ""
 var render_model: String = ""
 var body_dimensions := Vector2.ONE
+var balance: float = 100
+var balance_delay: float = 0
+var down_time: float = 0
+var down_duration: float = 0
+var fall_direction: float = -1
+var hit_sequence: int = 0
+var collision_shape: CapsuleShape3D
+static var material_cache: Dictionary = {}
 
 func configure(id: String, title: String, side: int, index: int, start: Vector3, goalkeeper: bool = false) -> void:
 	model_id = id
@@ -91,13 +99,13 @@ func _ready() -> void:
 	position = home
 	floor_snap_length = 0.25
 	collision_layer = 2
-	collision_mask = 3
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.34
-	capsule.height = 1.65
+	collision_mask = 1
+	collision_shape = CapsuleShape3D.new()
+	collision_shape.radius = contact_radius()
+	collision_shape.height = 1.65
 	var shape := CollisionShape3D.new()
 	shape.position.y = 0.84
-	shape.shape = capsule
+	shape.shape = collision_shape
 	add_child(shape)
 	load_model(model_id)
 	# Selection disc and a readable name label are separate from the rig.
@@ -141,6 +149,7 @@ func load_model(id: String) -> void:
 	add_child(visual)
 	visual.rotation.y = previous_rotation
 	body_dimensions = HERO_DIMENSIONS.get(id,Vector2.ONE)
+	if collision_shape != null: collision_shape.radius = contact_radius()
 	visual.scale = Vector3(body_dimensions.x,body_dimensions.y,body_dimensions.x)
 	if label != null: label.position.y = 2.43 * body_dimensions.y
 	var skeletons := visual.find_children("*","Skeleton3D",true,false)
@@ -163,7 +172,8 @@ func load_model(id: String) -> void:
 		"Sole": Color("#e4bc68"),
 	}
 	var soft_faces := ["FaceSkin","Blush","Lid","EyeWhite","Iris","Pupil","Mouth","Hair","HairLight","Brow"]
-	var overrides: Dictionary = {}
+	var cache_key := "%s|%s|%s|%d" % [style[0],style[1],style[2],team]
+	var overrides: Dictionary = material_cache.get(cache_key,{})
 	for part: Node in visual.find_children("*", "MeshInstance3D", true, false):
 		var mesh_part := part as MeshInstance3D
 		for surface in range(mesh_part.mesh.get_surface_count()):
@@ -178,6 +188,7 @@ func load_model(id: String) -> void:
 					if material_name in soft_faces: tinted.disable_receive_shadows = true
 					overrides[material_name] = tinted
 				mesh_part.set_surface_override_material(surface, overrides[material_name])
+	material_cache[cache_key] = overrides
 	animation = visual.find_child("AnimationPlayer",true,false) as AnimationPlayer
 	current_animation = ""
 	if animation != null:
@@ -185,19 +196,52 @@ func load_model(id: String) -> void:
 			if animation.has_animation(clip):
 				animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	play_clip("idle")
+func contact_radius() -> float:
+	return .37*body_dimensions.x*(1+(size_rating-3)*.045)
+
+func update_reaction_pose(delta: float) -> void:
+	if visual == null: return
+	var fallen: float = 0
+	if down_time > 0:
+		fallen = smoothstep(0,.27,down_duration-down_time)*smoothstep(0,.48,down_time)
+	var sway := minf(1,stunned/.3) if down_time <= 0 else 0.0
+	var blend := minf(1,delta*24)
+	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway),blend)
+	visual.rotation.z = lerpf(visual.rotation.z,(-1 if hit_sequence%2==0 else 1)*.15*sway,blend)
+	visual.position.y = .06*fallen
+
+func tick_reaction(delta: float) -> void:
+	var was_down := down_time > 0
+	down_time = maxf(0,down_time-delta)
+	balance_delay = maxf(0,balance_delay-delta)
+	if was_down and down_time <= 0:
+		balance = 65
+		stunned = 0
+	if balance_delay <= 0 and down_time <= 0: balance = minf(100,balance+13*delta)
+	update_reaction_pose(delta)
+
+func knock_down() -> void:
+	down_duration = 1.35
+	down_time = down_duration
+	stunned = down_duration
+	balance = 0
+	hit_sequence += 1
+	action("hit",.22)
+
 func set_selected(value: bool) -> void:
 	selected_ring.visible = value and penalty <= 0
 
 func set_present(value: bool) -> void:
 	visible = value
 	collision_layer = 2 if value else 0
-	collision_mask = 3 if value else 0
+	collision_mask = 1 if value else 0
 	velocity = Vector3.ZERO
 
 func apply_profile(profile: Dictionary) -> void:
 	speed_rating = clampi(int(profile.get("speed",3)),1,5)
 	acceleration_rating = clampi(int(profile.get("acceleration",3)),1,5)
 	size_rating = clampi(int(profile.get("size",3)),1,5)
+	if collision_shape != null: collision_shape.radius = contact_radius()
 	tackle_rating = clampi(int(profile.get("tackling",3)),1,5)
 	var ability: Variant = profile.get("abilityId")
 	ability_id = str(ability) if ability is String else ""
@@ -209,6 +253,11 @@ func reset_at(at: Vector3) -> void:
 	velocity = Vector3.ZERO
 	impulse = Vector3.ZERO
 	stunned = 0
+	down_time = 0
+	down_duration = 0
+	balance = 100
+	balance_delay = 0
+	impulse = Vector3.ZERO
 	action_remaining = 0
 	blocking = false
 	cooldown = 0
@@ -262,9 +311,9 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 	if combo_time <= 0:
 		combo = 0
 	var was_blocking := blocking
-	blocking = guard and stunned <= 0
+	blocking = guard and stunned <= 0 and down_time <= 0
 	guard_time = guard_time+delta if blocking and was_blocking else 0
-	var intent := direction.limit_length(1.0)
+	var intent := direction.limit_length(1.0) if down_time <= 0 else Vector3.ZERO
 	if aftereffect > 0 and ability_id == "rom-och-cola": intent = -intent
 	var running := sprint and stamina > 1 and intent.length_squared() > 0.05
 	stamina = clampf(stamina + (-22.0 if running else 16.0)*delta,0,100)
@@ -294,7 +343,9 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 		facing = intent.normalized()
 	visual.rotation.y = lerp_angle(visual.rotation.y,atan2(facing.x,facing.z),minf(1,delta*15))
 	if action_remaining <= 0:
-		if blocking:
+		if down_time > 0:
+			play_clip("idle")
+		elif blocking:
 			play_clip("block")
 		elif stunned > 0:
 			play_clip("hit")
@@ -306,10 +357,16 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 			if animation != null: animation.speed_scale = 1.0
 
 func receive_hit(damage: float, push: Vector3, heavy: bool) -> void:
+	if down_time > 0: return
 	var mitigation: float = 0.30 if blocking else 1.0
-	health = maxf(0, health-damage*mitigation)
+	health = maxf(0,health-damage*mitigation)
 	impulse += push*mitigation
-	stunned = (0.65 if heavy else 0.28)*mitigation
-	if not blocking:
-		action("fall" if health <= 0 else "hit", 0.75 if health <= 0 else 0.4)
-
+	stunned = maxf(stunned,(0.65 if heavy else 0.28)*mitigation)
+	balance = maxf(0,balance-(54 if heavy else 27)*mitigation)
+	balance_delay = 1.5
+	hit_sequence += 1
+	fall_direction = 1 if push.dot(facing)>0 else -1
+	if health <= 0 or balance <= 0:
+		knock_down()
+	elif not blocking:
+		action("hit",.58 if heavy else .32)

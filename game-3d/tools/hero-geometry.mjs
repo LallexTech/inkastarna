@@ -138,16 +138,17 @@ export function addCartoonDetails(doc, mats, variant) {
   }
   function ellipsoid(material,joint,center,radii,tilt=0,yaw=0) {
     const rows=[], co=Math.cos(tilt), si=Math.sin(tilt), cy=Math.cos(yaw), syaw=Math.sin(yaw);
-    for(let i=0;i<=12;i++) {
-      const phi=Math.PI*(.001+.998*i/12), sy=Math.cos(phi), r=Math.sin(phi), row=[];
-      for(let j=0;j<20;j++) {
-        const a=2*Math.PI*j/20, x=radii[0]*r*Math.cos(a), y=radii[1]*sy, z=radii[2]*r*Math.sin(a);
+    const ringsCount=Math.max(...radii)>.14?10:6, segments=Math.max(...radii)>.14?16:12;
+    for(let i=0;i<=ringsCount;i++) {
+      const phi=Math.PI*(.001+.998*i/ringsCount), sy=Math.cos(phi), r=Math.sin(phi), row=[];
+      for(let j=0;j<segments;j++) {
+        const a=2*Math.PI*j/segments, x=radii[0]*r*Math.cos(a), y=radii[1]*sy, z=radii[2]*r*Math.sin(a);
         const tx=co*x-si*y;
         row.push([center[0]+cy*tx+syaw*z,center[1]+si*x+co*y,center[2]-syaw*tx+cy*z]);
       }
       rows.push(row);
     }
-    rings(material,joint,rows,20);
+    rings(material,joint,rows,segments);
   }
   function bezier(points,t) {
     const s=1-t;
@@ -155,21 +156,22 @@ export function addCartoonDetails(doc, mats, variant) {
   }
   function lock(material,joint,points,width,depth,axis=[1,0,0]) {
     const rows=[];
-    for(let i=0;i<=18;i++) {
-      const t=i/18, c=bezier(points,t), tangent=unit(sub(bezier(points,Math.min(1,t+.001)),bezier(points,Math.max(0,t-.001))));
+    const steps=12, sides=8;
+    for(let i=0;i<=steps;i++) {
+      const t=i/steps, c=bezier(points,t), tangent=unit(sub(bezier(points,Math.min(1,t+.001)),bezier(points,Math.max(0,t-.001))));
       const u=unit(sub(axis,tangent.map(v=>v*axis.reduce((s,x,k)=>s+x*tangent[k],0))));
       const v=unit(cross(tangent,u)), f=Math.max(.006,Math.pow(Math.sin(Math.PI*(.12+.88*t)),.72));
       const row=[];
-      for(let j=0;j<12;j++) {
-        const a=2*Math.PI*j/12;
+      for(let j=0;j<sides;j++) {
+        const a=2*Math.PI*j/sides;
         row.push(c.map((x,k)=>x+u[k]*width*f*Math.cos(a)+v[k]*depth*f*Math.sin(a)));
       }
       rows.push(row);
     }
     // The local frame follows the curve.
     const pts=rows.flat(), ix=[];
-    for(let r=0;r<rows.length-1;r++) for(let i=0;i<12;i++) {
-      const a=r*12+i,b=r*12+(i+1)%12,c=a+12,d=b+12;
+    for(let r=0;r<rows.length-1;r++) for(let i=0;i<sides;i++) {
+      const a=r*sides+i,b=r*sides+(i+1)%sides,c=a+sides,d=b+sides;
       ix.push(a,b,c,b,d,c);
     }
     geometry(material,joint,pts,ix);
@@ -232,7 +234,15 @@ export function addCartoonDetails(doc, mats, variant) {
   }
   ellipsoid('hair',head,[0,1.962,-.038],[.228,.145,.207]);
   ellipsoid('hair',head,[0,1.86,-.126],[.217,.195,.119]);
-  if(variant!=='buzzed') {
+  if(variant==='slickback') {
+    // Combed locks sweep from the hairline toward the nape.
+    for(let i=0;i<7;i++) {
+      const x=-.18+i*.06, arc=1-Math.abs(x)/.24;
+      const path=[[x,1.94,.145],[x-.025,2.08+arc*.045,.13],[x-.035,2.13,-.10],[x-.02,1.96,-.225]];
+      lock('hair',head,path,.047,.049);
+      if(i%2===0) lock('hairLight',head,path.map(p=>[p[0]-.008,p[1]+.023,p[2]]),.006,.005);
+    }
+  } else if(variant!=='buzzed') {
     const tufts=[
       [[-.19,1.93,.105],[-.25,2.02,.15],[-.22,2.14,.11],[-.16,2.18,.025],.068,.064],
       [[-.13,1.93,.15],[-.19,2.07,.20],[-.12,2.21,.13],[-.045,2.245,.025],.095,.073],
