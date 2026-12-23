@@ -5,6 +5,10 @@ import { db } from "../src/lib/db";
 const migration = await getMigrations(auth.options);
 await migration.runMigrations();
 await db.query(`
+  CREATE TABLE IF NOT EXISTS game_audio_asset (
+    id text PRIMARY KEY, audio bytea NOT NULL, sha256 text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
   CREATE TABLE IF NOT EXISTS league_snapshot (
     id integer PRIMARY KEY CHECK (id=1), data jsonb NOT NULL, fetched_at timestamptz NOT NULL
   );
