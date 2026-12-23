@@ -39,6 +39,10 @@ test("Worker synchronizes two authenticated 3D clients", {skip:!worker||!secret}
     const initial=b.state.players[a.state.slot].x;
     for(let i=0;i<8;i++){a.socket.send(JSON.stringify({type:"input",x:1,z:0}));await sleep(60);}
     await until(()=>b.state.players[a.state.slot].x>initial+.2);
+    a.socket.send(JSON.stringify({type:"input",x:0,z:0,jump:true,guard:true,targetSlot:b.state.slot}));
+    await until(()=>a.state.targetSlot===b.state.slot&&b.state.players[a.state.slot].jumpHeight>0&&
+      b.state.players[a.state.slot].guardEnergy<100);
+    assert.equal(b.state.targetSlot,-1,"Each client receives its own lock");
     const oldSlot=a.state.slot;
     a.socket.close();
     await until(()=>!b.state.players[oldSlot].human);

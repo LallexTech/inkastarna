@@ -74,6 +74,18 @@ export default function FightClubLobby({ ready }: { ready: boolean }) {
     </div>
     {!ready && <p role="status">Webbversionen är ännu inte exporterad.</p>}
     <p className={styles.hint}>Tangentbord och handkontroll stöds. På mobil används skärmkontrollerna.</p>
+    <details className={styles.guide}>
+      <summary>Strid och kontroller</summary>
+      <dl>
+        <div><dt>J / K</dt><dd>Slag och spark</dd></div>
+        <div><dt>H + K</dt><dd>Hoppa och tryck K i luften för hoppspark</dd></div>
+        <div><dt>U</dt><dd>Greppa och kasta en motståndare på nära håll</dd></div>
+        <div><dt>T</dt><dd>Lås eller släpp målet</dd></div>
+        <div><dt>Håll L</dt><dd>Blockera framifrån. Blockeringen tröttar ut spelaren.</dd></div>
+        <div><dt>E</dt><dd>Ducka</dd></div>
+      </dl>
+      <p>Handkontrollens styrkors styr hopp, grepp och mållås. På mobil finns egna knappar.</p>
+    </details>
     <a className={styles.back} href="/">Tillbaka till Inkastarna</a>
   </main>;
 }

@@ -56,6 +56,17 @@ var tackle_rating: int = 3
 var ability_id: String = ""
 var stamina: float = 100.0
 var health: float = 100.0
+var health_delay: float = 0.0
+var guard_energy: float = 100.0
+var guard_delay: float = 0.0
+var guard_lock: float = 0.0
+var jump_height: float = 0.0
+var jump_velocity: float = 0.0
+var air_attack: bool = false
+var grapple_time: float = 0.0
+var grapple_target: int = -1
+var grapple_by: int = -1
+var grapple_direction: Vector3 = Vector3.ZERO
 var penalty: float = 0.0
 var stunned: float = 0.0
 var cooldown: float = 0.0
@@ -206,25 +217,40 @@ func update_reaction_pose(delta: float) -> void:
 		fallen = smoothstep(0,.27,down_duration-down_time)*smoothstep(0,.48,down_time)
 	var sway := minf(1,stunned/.3) if down_time <= 0 else 0.0
 	var blend := minf(1,delta*24)
-	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway),blend)
+	var air_lean := .48 if jump_height > .22 and air_attack else (.12 if jump_height > 0 else 0.0)
+	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway)+air_lean,blend)
 	visual.rotation.z = lerpf(visual.rotation.z,(-1 if hit_sequence%2==0 else 1)*.15*sway,blend)
-	visual.position.y = .06*fallen
+	visual.position.y = .06*fallen+jump_height
 
-func tick_reaction(delta: float) -> void:
+func tick_reaction(delta: float, duel: bool = false) -> void:
 	var was_down := down_time > 0
 	down_time = maxf(0,down_time-delta)
 	balance_delay = maxf(0,balance_delay-delta)
 	if was_down and down_time <= 0:
 		balance = 65
 		stunned = 0
+		if health <= 0: health = 100
+		health_delay = 1
+	else:
+		health_delay = maxf(0,health_delay-delta)
+		if health_delay <= 0 and down_time <= 0 and not duel:
+			health = minf(100,health+7*delta)
 	if balance_delay <= 0 and down_time <= 0: balance = minf(100,balance+13*delta)
 	update_reaction_pose(delta)
 
 func knock_down() -> void:
-	down_duration = 1.35
+	down_duration = 2.7
 	down_time = down_duration
 	stunned = down_duration
 	balance = 0
+	jump_height = 0
+	jump_velocity = 0
+	air_attack = false
+	grapple_time = 0
+	grapple_target = -1
+	grapple_by = -1
+	grapple_direction = Vector3.ZERO
+	blocking = false
 	hit_sequence += 1
 	action("hit",.22)
 
@@ -257,6 +283,17 @@ func reset_at(at: Vector3) -> void:
 	down_duration = 0
 	balance = 100
 	balance_delay = 0
+	health_delay = 0
+	guard_energy = 100
+	guard_delay = 0
+	guard_lock = 0
+	jump_height = 0
+	jump_velocity = 0
+	air_attack = false
+	grapple_time = 0
+	grapple_target = -1
+	grapple_by = -1
+	grapple_direction = Vector3.ZERO
 	impulse = Vector3.ZERO
 	action_remaining = 0
 	blocking = false
@@ -289,6 +326,29 @@ func dodge(direction: Vector3) -> void:
 	dodge_window = 0.22
 	action("dodge",0.24)
 
+func jump() -> void:
+	if jump_height > 0 or cooldown > 0 or stunned > 0 or down_time > 0 or stamina < 18:
+		return
+	stamina -= 18
+	jump_velocity = 5.4
+	jump_height = .01
+	air_attack = false
+	action_remaining = 0
+
+func face_target(target: FutsalAthlete, delta: float) -> void:
+	var offset := target.global_position-global_position
+	offset.y = 0
+	if offset.length_squared() < .001 or stunned > 0: return
+	facing = offset.normalized()
+	visual.rotation.y = lerp_angle(visual.rotation.y,atan2(facing.x,facing.z),minf(1,delta*18))
+
+func receive_throw(direction: Vector3) -> void:
+	health = maxf(0,health-30)
+	health_delay = 4
+	impulse += direction*6
+	fall_direction = 1
+	knock_down()
+
 func activate_boost() -> bool:
 	if ability_cooldown > 0:
 		return false
@@ -310,9 +370,26 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 	dodge_window = maxf(0,dodge_window-delta)
 	if combo_time <= 0:
 		combo = 0
+	guard_delay = maxf(0,guard_delay-delta)
+	guard_lock = maxf(0,guard_lock-delta)
+	var wants_guard := guard and stunned <= 0 and down_time <= 0
+	if wants_guard and guard_lock <= 0 and guard_energy > 0:
+		guard_energy = maxf(0,guard_energy-26*delta)
+		guard_delay = .85
+		if guard_energy <= 0:
+			guard_lock = 2.4
+			stunned = maxf(stunned,.35)
+	elif guard_delay <= 0:
+		guard_energy = minf(100,guard_energy+24*delta)
 	var was_blocking := blocking
-	blocking = guard and stunned <= 0 and down_time <= 0
+	blocking = wants_guard and guard_lock <= 0 and guard_energy > 0
 	guard_time = guard_time+delta if blocking and was_blocking else 0
+	if jump_height > 0:
+		jump_velocity -= 18*delta
+		jump_height = maxf(0,jump_height+jump_velocity*delta)
+		if jump_height <= 0:
+			jump_velocity = 0
+			air_attack = false
 	var intent := direction.limit_length(1.0) if down_time <= 0 else Vector3.ZERO
 	if aftereffect > 0 and ability_id == "rom-och-cola": intent = -intent
 	var running := sprint and stamina > 1 and intent.length_squared() > 0.05
@@ -356,17 +433,18 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 			play_clip("idle")
 			if animation != null: animation.speed_scale = 1.0
 
-func receive_hit(damage: float, push: Vector3, heavy: bool) -> void:
+func receive_hit(damage: float, push: Vector3, heavy: bool, blocked: bool = false) -> void:
 	if down_time > 0: return
-	var mitigation: float = 0.30 if blocking else 1.0
+	var mitigation: float = 0.30 if blocked else 1.0
 	health = maxf(0,health-damage*mitigation)
+	health_delay = 4
 	impulse += push*mitigation
 	stunned = maxf(stunned,(0.65 if heavy else 0.28)*mitigation)
 	balance = maxf(0,balance-(54 if heavy else 27)*mitigation)
 	balance_delay = 1.5
 	hit_sequence += 1
 	fall_direction = 1 if push.dot(facing)>0 else -1
-	if health <= 0 or balance <= 0:
+	if health <= 0:
 		knock_down()
-	elif not blocking:
+	elif not blocked:
 		action("hit",.58 if heavy else .32)

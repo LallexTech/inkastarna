@@ -32,6 +32,18 @@ try {
  const before=await page.evaluate(()=>window.__inkastarnaSmoke);
  assert.equal(before.phase,0);
  assert.equal(before.players,10);
+ await page.locator('canvas').click({position:{x:640,y:360}});
+ await page.keyboard.press('j');
+ await page.waitForFunction(()=>['punch','hook'].includes(window.__inkastarnaSmoke?.animation),{},{timeout:10000});
+ await page.keyboard.press('t');
+ await page.waitForFunction(()=>window.__inkastarnaSmoke?.target>=0,{},{timeout:10000});
+ await page.keyboard.press('t');
+ await page.waitForFunction(()=>window.__inkastarnaSmoke?.target===-1,{},{timeout:10000});
+ await page.keyboard.press('h');
+ await page.waitForFunction(()=>window.__inkastarnaSmoke?.jumpHeight>0,{},{timeout:10000});
+ await page.keyboard.down('l');
+ await page.waitForFunction(()=>window.__inkastarnaSmoke?.guardEnergy<95,{},{timeout:10000});
+ await page.keyboard.up('l');
  fs.mkdirSync(output,{recursive:true});
  // Capture the front view before the other players approach the camera.
  await page.mouse.move(640,360);
@@ -57,8 +69,6 @@ try {
  assert.deepEqual(errors,[]);
  await page.waitForFunction(()=>window.__inkastarnaSmoke?.clock<176,{},{timeout:30000});
  await page.screenshot({path:path.join(output,'desktop-match.png')});
- await page.keyboard.press('j');
- await page.waitForFunction(()=>['punch','hook'].includes(window.__inkastarnaSmoke?.animation),{},{timeout:10000});
  await page.keyboard.press('v');
  await page.waitForFunction(()=>window.__inkastarnaSmoke?.camera==='BROADCAST',{},{timeout:10000});
  const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1});
@@ -67,7 +77,7 @@ try {
  await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.clock<176,{},{timeout:30000});
  const mobileBefore=await mobile.evaluate(()=>window.__inkastarnaSmoke.selected);
  // The 1280x720 game canvas scales to 693.3x390 in this landscape viewport.
- await mobile.touchscreen.tap(616,348);
+ await mobile.touchscreen.tap(625,348);
  await mobile.waitForFunction(previous=>window.__inkastarnaSmoke?.selected!==previous,mobileBefore,{timeout:10000});
  await mobile.screenshot({path:path.join(output,'mobile-match.png')});
  console.log('Godot Web smoke passed; desktop and mobile-layout screenshots saved to '+output);

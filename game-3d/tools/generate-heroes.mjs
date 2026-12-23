@@ -64,6 +64,62 @@ function guardIdle(joints, tracks, count) {
     }
   }
 }
+// Paired, original poses for the short arcade throw sequence.
+function addGrappleAnimations(doc,joints,buffer,idleTracks) {
+  const byName=new Map(joints.map(n=>[n.getName(),n]));
+  const difference=(a,b)=>a.map((v,i)=>v-b[i]);
+  const at=(tracks,node,frame)=>tracks.has(node) ?
+    Array.from(tracks.get(node).subarray(frame*4,frame*4+4)) : node.getRotation();
+  function worldAt(tracks,node,frame) {
+    return node ? multiply(worldAt(tracks,node.getParentNode(),frame),at(tracks,node,frame)) : identity;
+  }
+  function setWorld(tracks,node,frame,world) {
+    let q=normalize(multiply(inverse(worldAt(tracks,node.getParentNode(),frame)),world));
+    const values=tracks.get(node);
+    if(!values) throw new Error('Missing throw track '+node.getName());
+    const previous=frame?Array.from(values.subarray((frame-1)*4,frame*4)):at(tracks,node,frame);
+    if(q.reduce((sum,v,i)=>sum+v*previous[i],0)<0)q=q.map(v=>-v);
+    values.set(q,frame*4);
+  }
+  const times=[0,.16,.36,.56,.73,.86,.95];
+  for(const name of ['grapple','grabbed']) {
+    const tracks=new Map();
+    for(const [node,base] of idleTracks) {
+      const values=new Float32Array(times.length*4);
+      for(let f=0;f<times.length;f++)values.set(base.subarray(0,4),f*4);
+      tracks.set(node,values);
+    }
+    for(let f=0;f<times.length;f++) {
+      const reach=[0,.55,1,1,1,.65,.15][f];
+      const lean=(name==='grapple'?[0,.08,.14,.20,.46,.58,.35]:[0,.05,.14,.27,.68,1.0,1.15])[f];
+      const spine=byName.get('spine_02');
+      const base=worldAt(tracks,spine,f);
+      setWorld(tracks,spine,f,multiply([Math.sin(lean/2),0,0,Math.cos(lean/2)],base));
+      for(const [side,s] of [['l',1],['r',-1]]) {
+        const directions=name==='grapple' ? [
+          [0,[s*.10,-.22,.12]],[1,[s*.10,-.22+.12*reach,.12+.17*reach]],
+          [2,side==='l'?[-.07,.17+.08*reach,.19]:[s*.03,.17-.10*reach,.19+.04*reach]]
+        ] : [
+          [0,[s*.10,-.22,.12]],[1,[s*.10,-.22-.08*reach,.12-.04*reach]],
+          [2,[-s*.02,.17-.24*reach,.19-.12*reach]]
+        ];
+        for(const [part,direction] of [[1,directions[1][1]],[2,directions[2][1]]]) {
+          const node=byName.get((part===1?'upperarm_':'lowerarm_')+side);
+          const child=byName.get((part===1?'lowerarm_':'hand_')+side);
+          const rest=difference(child.getWorldTranslation(),node.getWorldTranslation());
+          setWorld(tracks,node,f,multiply(rotationBetween(rest,direction),node.getWorldRotation()));
+        }
+      }
+    }
+    const input=doc.createAccessor(name+' time').setType('SCALAR').setArray(new Float32Array(times)).setBuffer(buffer);
+    const animation=doc.createAnimation(name);
+    for(const [node,values] of tracks) {
+      const output=doc.createAccessor(name+' '+node.getName()).setType('VEC4').setArray(values).setBuffer(buffer);
+      const sampler=doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+      animation.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(node).setTargetPath('rotation').setSampler(sampler));
+    }
+  }
+}
 function materials(doc) {
   const texture = doc.createTexture('Skin detail').setMimeType('image/png')
     .setImage(new Uint8Array(fs.readFileSync(path.join(source, 'skin-color.png'))));
@@ -96,6 +152,7 @@ function addAnimations(doc) {
   const root = doc.getRoot(), skin = root.listSkins()[0], buffer = root.listBuffers()[0];
   const joints = skin.listJoints();
   const accessor = (name, type, array) => doc.createAccessor(name).setType(type).setArray(array).setBuffer(buffer);
+  let idleTracks;
   for (const [name, file] of Object.entries(clipNames)) {
     const clip = readClip(file), duration = Math.max(.15, clip.duration);
     const count = Math.max(2, Math.min(72, Math.ceil(duration * 24) + 1));
@@ -122,7 +179,7 @@ function addAnimations(doc) {
       }
       tracks.set(node,values);
     }
-    if(name==='idle') guardIdle(joints,tracks,count);
+    if(name==='idle') { guardIdle(joints,tracks,count); idleTracks=tracks; }
     for(const [node,values] of tracks) {
       const output = accessor(name + ' ' + node.getName(), 'VEC4', values);
       const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
@@ -130,6 +187,7 @@ function addAnimations(doc) {
       animation.addSampler(sampler).addChannel(channel);
     }
   }
+  addGrappleAnimations(doc,joints,buffer,idleTracks);
   const pelvis = joints.find(n => n.getName() === 'pelvis');
   const parent = pelvis.getParentNode()?.getWorldRotation() ?? identity, rest = pelvis.getRotation();
   const times = accessor('fall time', 'SCALAR', new Float32Array([0, .25, .6, .8]));

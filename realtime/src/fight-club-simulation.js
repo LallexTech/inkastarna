@@ -13,7 +13,8 @@ function modelFor(identity) {
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const length=(x,z)=>Math.hypot(x,z);
 const unit=(x,z)=>{const n=length(x,z);return n>0.0001?[x/n,z/n]:[0,0];};
-const actions=["light","heavy","dodge","shoot","pass","special","switch"];
+const actions=["light","heavy","dodge","jump","grab","shoot","pass","special","switch"];
+const MAX_LOCK_DISTANCE=12, DOWN_SECONDS=2.7;
 // Torso widths match the character silhouettes in athlete.gd.
 const widths={tony:1.24,joel:1.02,ahmet:1.34,alexander:1.06,teddy:1.13,chrille:1.16,jesper:.98,hampus:1.02,henrik:1.08,roger:1.25,frigolito:1.12};
 export function playerRadius(p) {
@@ -65,7 +66,9 @@ export function createMatch() {
       x:homes[role][0]*sign,z:homes[role][1],fx:sign,fz:0,vx:0,vz:0,
       owner:null,name:null,model:models[slot],profile:neutral(),hp:100,stamina:100,penalty:0,stun:0,cooldown:0,
       dodge:0,guardTime:0,guard:false,combo:0,comboTime:0,boost:0,boostCooldown:0,
-      clip:"idle",clipTime:0,input:null,inputAge:10,balance:100,balanceDelay:0,downTime:0,downDuration:0,impactX:0,impactZ:0,hitSeq:0,fallDir:-1};
+      clip:"idle",clipTime:0,input:null,inputAge:10,balance:100,balanceDelay:0,downTime:0,downDuration:0,impactX:0,impactZ:0,hitSeq:0,fallDir:-1,
+      hpDelay:0,guardEnergy:100,guardDelay:0,guardLock:0,jumpHeight:0,jumpVelocity:0,airAttack:false,lockSlot:-1,
+      grappleTime:0,grappleTarget:-1,grappleBy:-1,grappleX:0,grappleZ:0};
   });
   return {players,ball:{x:0,z:0,vx:0,vz:0,last:-1},score:[0,0],clock:180,
     phase:0,phaseTime:0,scorer:-1,challenger:-1,loser:-1,tick:0};
@@ -76,6 +79,9 @@ export function hydrateMatch(game) {
     p.model??=models[p.slot];
     p.balance??=100;p.balanceDelay??=0;p.downTime??=0;p.downDuration??=0;
     p.impactX??=0;p.impactZ??=0;p.hitSeq??=0;p.fallDir??=-1;
+    p.hpDelay??=0;p.guardEnergy??=100;p.guardDelay??=0;p.guardLock??=0;
+    p.jumpHeight??=0;p.jumpVelocity??=0;p.airAttack??=false;p.lockSlot??=-1;
+    p.grappleTime??=0;p.grappleTarget??=-1;p.grappleBy??=-1;p.grappleX??=0;p.grappleZ??=0;
   }
   return game;
 }
@@ -103,7 +109,7 @@ export function joinMatch(game,identity) {
 }
 export function leaveMatch(game,owner) {
   const p=game.players.find(p=>p.owner===owner);
-  if(p){p.owner=null;p.name=null;p.input=null;p.inputAge=10;p.guard=false;p.profile=neutral();}
+  if(p){p.owner=null;p.name=null;p.input=null;p.inputAge=10;p.guard=false;p.lockSlot=-1;p.profile=neutral();}
 }
 export function acceptInput(game,owner,message) {
   const p=game.players.find(p=>p.owner===owner);
@@ -111,13 +117,44 @@ export function acceptInput(game,owner,message) {
   const x=Number(message.x),z=Number(message.z);
   if(!Number.isFinite(x)||!Number.isFinite(z))return false;
   const scale=Math.max(1,length(x,z));
-  const input={x:x/scale,z:z/scale,guard:message.guard===true,sprint:message.sprint===true};
+  const input={x:x/scale,z:z/scale,guard:message.guard===true,sprint:message.sprint===true,
+    targetSlot:Number.isInteger(message.targetSlot)?message.targetSlot:-1};
   // Preserve button presses received between simulation ticks.
   for(const key of actions)input[key]=message[key]===true||p.input?.[key]===true;
   p.input=input;p.inputAge=0;
   return true;
 }
 function clip(p,name,duration){p.clip=name;p.clipTime=duration;}
+function beginGrab(p,target,duel) {
+  if(p.cooldown>0||p.stun>0||p.downTime>0||p.jumpHeight>0||p.stamina<24||p.grappleBy>=0||p.grappleTarget>=0)return;
+  p.stamina-=24;p.cooldown=1.8;clip(p,"grapple",.95);
+  if(!target||target.penalty>0||target.downTime>0||target.dodge>0||target.jumpHeight>.22||
+    target.grappleBy>=0||target.grappleTarget>=0)return;
+  const dx=target.x-p.x,dz=target.z-p.z,d=length(dx,dz);
+  const [ux,uz]=d>.001?unit(dx,dz):[p.fx,p.fz];
+  if(d>1.55||(d>.001&&p.fx*ux+p.fz*uz<-.1))return;
+  const approach=Math.max(0,d-playerRadius(p)-playerRadius(target)-.10);
+  p.x+=ux*approach;p.z+=uz*approach;bounded(p,duel);
+  p.grappleTime=.95;p.grappleTarget=target.slot;p.grappleX=ux;p.grappleZ=uz;
+  p.fx=ux;p.fz=uz;target.fx=ux;target.fz=uz;target.grappleBy=p.slot;
+  p.guard=false;target.guard=false;target.vx=0;target.vz=0;
+  clip(target,"grabbed",.95);
+}
+function tickGrabs(game,dt) {
+  for(const p of game.players){
+    if(p.grappleTarget<0)continue;
+    p.grappleTime=Math.max(0,p.grappleTime-dt);
+    if(p.grappleTime>0)continue;
+    const target=game.players[p.grappleTarget];
+    if(target&&target.grappleBy===p.slot){
+      target.grappleBy=-1;target.hp=Math.max(0,target.hp-30);target.hpDelay=4;
+      target.downTime=DOWN_SECONDS;target.downDuration=DOWN_SECONDS;target.stun=DOWN_SECONDS;
+      target.impactX+=p.grappleX*6;target.impactZ+=p.grappleZ*6;
+      target.fallDir=1;target.hitSeq++;clip(target,"fall",DOWN_SECONDS);
+    }
+    p.grappleTarget=-1;p.grappleTime=0;
+  }
+}
 function nearest(game,x,z,team,includeKeeper=false,except=null) {
   let best=null,dist=Infinity;
   for(const p of game.players) {
@@ -137,33 +174,52 @@ function switchOwner(game,p) {
   p.owner=null;p.name=null;p.input=null;p.inputAge=10;
 }
 function attack(p,target,heavy,duel) {
-  if(p.cooldown>0||p.stun>0||p.stamina<(heavy?14:5))return;
+  if(p.cooldown>0||p.stun>0||p.grappleBy>=0||p.grappleTarget>=0||p.stamina<(heavy?14:5))return;
   p.stamina-=heavy?14:5;p.cooldown=heavy?.78:.38;
   p.combo=Math.min(3,p.combo+1);p.comboTime=1.1;
-  clip(p,heavy?"kick":p.combo%2===0?"hook":"punch",heavy?.55:.4);
-  if(!target||target.penalty>0||target.dodge>0||target.downTime>0)return;
+  const airKick=heavy&&p.jumpHeight>.22&&!p.airAttack;
+  if(airKick)p.airAttack=true;
+  clip(p,airKick?"jumpkick":heavy?"kick":p.combo%2===0?"hook":"punch",heavy?.55:.4);
+  if(!target||target.penalty>0||target.dodge>0||target.downTime>0||target.grappleBy>=0||target.grappleTarget>=0)return;
   const dx=target.x-p.x,dz=target.z-p.z,d=length(dx,dz),[ux,uz]=unit(dx,dz);
-  if(d>(heavy?1.95:1.65)||(d>.001&&p.fx*ux+p.fz*uz<-.2))return;
-  if(target.guard&&target.guardTime<.18){p.stun=.55;p.vx=-ux*3;p.vz=-uz*3;return;}
-  const mitigation=target.guard?.3:1;
-  const damage=((heavy?23:12)+(p.profile.tackling??3)+p.combo*1.5)*(p.boost>0&&p.profile.abilityId==="kaggen"?1.2:1);
-  if(duel)target.hp=Math.max(0,target.hp-damage*mitigation);
+  if(d>(airKick?2.25:heavy?1.95:1.65)||(d>.001&&p.fx*ux+p.fz*uz<-.2))return;
+  if(Math.abs(p.jumpHeight-target.jumpHeight)>(airKick?1.15:.7))return;
+  const inGuard=target.guard&&(-ux*target.fx-uz*target.fz>.1);
+  let blocked=false;
+  if(inGuard){
+    const cost=airKick?26:heavy?22:14;
+    if(target.guardEnergy>=cost){
+      target.guardEnergy-=cost;target.guardDelay=.85;blocked=true;
+      if(target.guardEnergy<=0){target.guardLock=2.4;target.guard=false;}
+      if(target.guardTime<.16){p.stun=.55;p.vx=-ux*3;p.vz=-uz*3;return;}
+    }else{
+      target.guardEnergy=0;target.guardLock=2.4;target.guard=false;target.stun=Math.max(target.stun,.65);
+      target.guardDelay=.85;
+    }
+  }
+  const mitigation=blocked?.3:1;
+  const damage=((airKick?30:heavy?23:12)+(p.profile.tackling??3)+p.combo*1.5)*(p.boost>0&&p.profile.abilityId==="kaggen"?1.2:1);
+  target.hp=Math.max(0,target.hp-damage*mitigation);target.hpDelay=4;
   const force=((heavy?7.5:4.2)+(p.profile.size??3)*.4)*(target.profile.abilityId==="frigolit"?1.2:1);
   target.impactX+=ux*force*mitigation;target.impactZ+=uz*force*mitigation;
   target.stun=Math.max(target.stun,(heavy?.65:.28)*mitigation);
   target.balance=Math.max(0,target.balance-(heavy?54:27)*mitigation);
   target.balanceDelay=1.5;target.hitSeq++;
   target.fallDir=ux*target.fx+uz*target.fz>0?1:-1;
-  if(target.hp<=0||target.balance<=0){
-    target.downDuration=1.35;target.downTime=1.35;target.stun=1.35;
-    clip(target,"fall",1.35);
-  }else if(!target.guard)clip(target,"hit",heavy?.58:.32);
+  if(target.hp<=0){
+    target.downDuration=DOWN_SECONDS;target.downTime=DOWN_SECONDS;target.stun=DOWN_SECONDS;
+    target.jumpHeight=0;target.jumpVelocity=0;target.guard=false;
+    clip(target,"fall",DOWN_SECONDS);
+  }else if(!blocked)clip(target,"hit",heavy?.58:.32);
 }
 function resetPositions(game) {
   for(const p of game.players){
     p.x=p.homeX;p.z=p.homeZ;p.fx=p.team===0?1:-1;p.fz=0;p.vx=0;p.vz=0;
     p.hp=100;p.stun=0;p.cooldown=0;p.dodge=0;p.guard=false;clip(p,"idle",0);
     p.balance=100;p.balanceDelay=0;p.downTime=0;p.downDuration=0;p.impactX=0;p.impactZ=0;
+    p.hpDelay=0;p.guardEnergy=100;p.guardDelay=0;p.guardLock=0;
+    p.jumpHeight=0;p.jumpVelocity=0;p.airAttack=false;p.lockSlot=-1;
+    p.grappleTime=0;p.grappleTarget=-1;p.grappleBy=-1;
   }
   game.ball={x:0,z:0,vx:0,vz:0,last:-1};game.phase=0;game.phaseTime=0;
   game.scorer=-1;game.challenger=-1;game.loser=-1;
@@ -175,6 +231,9 @@ function startDuel(game) {
     p.x=p.team===0?-1.85:1.85;p.z=0;p.fx=p.team===0?1:-1;p.fz=0;
     p.hp=100;p.stamina=100;p.vx=0;p.vz=0;p.cooldown=0;p.stun=0;
     p.balance=100;p.balanceDelay=0;p.downTime=0;p.downDuration=0;p.impactX=0;p.impactZ=0;
+    p.hpDelay=0;p.guardEnergy=100;p.guardDelay=0;p.guardLock=0;
+    p.jumpHeight=0;p.jumpVelocity=0;p.airAttack=false;p.lockSlot=-1;
+    p.grappleTime=0;p.grappleTarget=-1;p.grappleBy=-1;
   }
   game.phase=2;game.phaseTime=22;
 }
@@ -226,31 +285,59 @@ export function stepMatch(game,dt=1/20) {
     if(game.clock===0){game.phase=4;game.phaseTime=8;return;}
   }else if(game.phase===2)game.phaseTime=Math.max(0,game.phaseTime-dt);
   const previous=game.players.map(p=>({x:p.x,z:p.z}));
+  tickGrabs(game,dt);
   for(const p of game.players){
     const wasDown=p.downTime>0;
     for(const key of ["balanceDelay","downTime"])p[key]=Math.max(0,p[key]-dt);
-    if(wasDown&&p.downTime===0){p.balance=65;p.stun=0;}
+    if(wasDown&&p.downTime===0){p.balance=65;p.stun=0;if(p.hp<=0)p.hp=100;p.hpDelay=1;}
     if(!p.balanceDelay&&!p.downTime)p.balance=Math.min(100,p.balance+13*dt);
-    for(const key of ["penalty","stun","cooldown","dodge","comboTime","clipTime","boost","boostCooldown"])
+    for(const key of ["penalty","stun","cooldown","dodge","comboTime","clipTime","boost","boostCooldown","hpDelay","guardDelay","guardLock"])
       p[key]=Math.max(0,p[key]-dt);
+    if(!p.hpDelay&&!p.downTime&&game.phase!==2)p.hp=Math.min(100,p.hp+7*dt);
     if(!p.comboTime)p.combo=0;
     if(!p.clipTime)p.clip="idle";
     if(game.phase!==0&&game.phase!==2)continue;
     if(p.penalty>0||(game.phase===2&&p.slot!==game.scorer&&p.slot!==game.challenger))continue;
+    if(p.grappleBy>=0||p.grappleTarget>=0){
+      if(p.owner!==null&&p.input)for(const key of actions)p.input[key]=false;
+      continue;
+    }
     p.inputAge+=dt;
     const input=p.downTime>0?{}:p.owner!==null?(p.inputAge<.4?{...p.input}:{}):botInput(game,p);
     // Button presses are edges. Keep movement and guard until the next input.
     if(p.owner!==null&&p.input)for(const key of actions)p.input[key]=false;
     if(input.switch&&p.owner!==null&&game.phase===0)switchOwner(game,p);
-    const guard=input.guard===true&&p.stun<=0;
+    if(p.owner!==null)p.lockSlot=Number.isInteger(input.targetSlot)?input.targetSlot:-1;
+    let locked=game.players[p.lockSlot];
+    if(!locked||locked.team===p.team||locked.penalty>0||length(locked.x-p.x,locked.z-p.z)>MAX_LOCK_DISTANCE){
+      p.lockSlot=-1;locked=null;
+    }
+    if(game.phase===2)locked=game.players[p.slot===game.scorer?game.challenger:game.scorer];
+    const wantsGuard=input.guard===true&&p.stun<=0&&!p.downTime;
+    if(wantsGuard&&p.guardLock<=0&&p.guardEnergy>0){
+      p.guardEnergy=Math.max(0,p.guardEnergy-26*dt);p.guardDelay=.85;
+      if(p.guardEnergy===0){p.guardLock=2.4;p.stun=Math.max(p.stun,.35);}
+    }else if(!p.guardDelay){
+      p.guardEnergy=Math.min(100,p.guardEnergy+24*dt);
+    }
+    const guard=wantsGuard&&p.guardLock<=0&&p.guardEnergy>0;
     p.guardTime=guard&&p.guard?p.guardTime+dt:0;p.guard=guard;
+    if(input.jump&&p.jumpHeight<=0&&p.cooldown<=0&&p.stun<=0&&p.stamina>=18){
+      p.stamina-=18;p.jumpVelocity=5.4;p.jumpHeight=.01;p.airAttack=false;
+      clip(p,"jump",.6);
+    }
+    if(p.jumpHeight>0){
+      p.jumpVelocity-=18*dt;p.jumpHeight=Math.max(0,p.jumpHeight+p.jumpVelocity*dt);
+      if(p.jumpHeight===0){p.jumpVelocity=0;p.airAttack=false;}
+    }
     if(input.dodge&&p.cooldown<=0&&p.stamina>=12){
       p.stamina-=12;p.dodge=.22;p.cooldown=.38;clip(p,"dodge",.24);
       const [x,z]=unit(input.x||-p.fx,input.z||-p.fz);p.vx+=x*8;p.vz+=z*8;
     }
     if(input.special&&p.boostCooldown<=0){p.boost=4;p.boostCooldown=60;}
     const [dx,dz]=unit(input.x??0,input.z??0);
-    if((dx||dz)&&p.stun<=0&&p.clipTime<=0){p.fx=dx;p.fz=dz;}
+    if(locked&&p.stun<=0){[p.fx,p.fz]=unit(locked.x-p.x,locked.z-p.z);}
+    else if((dx||dz)&&p.stun<=0&&p.clipTime<=0){p.fx=dx;p.fz=dz;}
     const running=input.sprint===true&&p.stamina>1&&(dx!==0||dz!==0);
     p.stamina=clamp(p.stamina+(running?-22:16)*dt,0,100);
     let pace=(4.4+((p.profile.speed??3)-3)*.35)*(running?1.47:1)*(guard?.5:1)*(p.clipTime>0?.55:1)*(p.boost>0?(p.profile.abilityId==="rom-och-cola"?1.4:1.25):1);
@@ -265,12 +352,15 @@ export function stepMatch(game,dt=1/20) {
       const other=game.players[p.slot===game.scorer?game.challenger:game.scorer];
       if(other){
         if(!dx&&!dz){[p.fx,p.fz]=unit(other.x-p.x,other.z-p.z);}
-        if(input.light)attack(p,other,false,true);
+        if(input.grab)beginGrab(p,other,true);
+        else if(input.light)attack(p,other,false,true);
         if(input.heavy)attack(p,other,true,true);
       }
     }else{
       const ball=game.ball,d=length(ball.x-p.x,ball.z-p.z);
-      if((input.shoot||input.pass||input.heavy)&&d<1.42&&p.cooldown<=0&&p.stun<=0){
+      if(input.grab){
+        beginGrab(p,locked??nearest(game,p.x,p.z,1-p.team,true),false);
+      }else if((input.shoot||input.pass||input.heavy)&&d<1.42&&p.cooldown<=0&&p.stun<=0){
         let tx=p.team===0?13.5:-13.5,tz=0;
         if(input.pass){
           const teammate=nearest(game,p.x,p.z,p.team,false,p);
@@ -279,7 +369,7 @@ export function stepMatch(game,dt=1/20) {
         const [fx,fz]=unit(tx-ball.x,tz-ball.z),power=input.pass?11:18;
         ball.vx=fx*power;ball.vz=fz*power;ball.last=p.slot;p.cooldown=.35;clip(p,"kick",.5);
       }else if(input.light||input.heavy){
-        attack(p,nearest(game,p.x,p.z,1-p.team,true),!!input.heavy,false);
+        attack(p,locked??nearest(game,p.x,p.z,1-p.team,true),!!input.heavy,false);
       }
       if(d<1.0&&p.cooldown<=0&&(dx||dz)){
         ball.vx+=(p.x+p.fx*.78-ball.x)*dt*7+p.fx*dt*3.2;
@@ -304,6 +394,7 @@ export function stepMatch(game,dt=1/20) {
       const scorer=game.players[b.last]?.team===side?game.players[b.last]:nearest(game,b.x,b.z,side,true);
       const rival=nearest(game,b.x,b.z,1-side,true);
       if(scorer&&rival){
+        for(const p of game.players){p.grappleTime=0;p.grappleTarget=-1;p.grappleBy=-1;p.lockSlot=-1;}
         game.score[side]++;game.scorer=scorer.slot;game.challenger=rival.slot;
         game.phase=1;game.phaseTime=2.25;clip(scorer,"celebrate",2);
       }
@@ -313,7 +404,8 @@ export function stepMatch(game,dt=1/20) {
 export function snapshot(game,slot) {
   return {type:"state",slot,tick:game.tick,phase:game.phase,phaseTime:game.phaseTime,
     clock:game.clock,score:game.score,scorer:game.scorer,challenger:game.challenger,
-    players:game.players.map(({slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,owner,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir})=>
-      ({slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,human:owner!==null,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir})),
+    targetSlot:game.players[slot]?.lockSlot??-1,
+    players:game.players.map(({slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,owner,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir,guardEnergy,guardLock,jumpHeight,grappleTarget,grappleBy})=>
+      ({slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,human:owner!==null,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir,guardEnergy,guardLock,jumpHeight,grappleTarget,grappleBy})),
     ball:{...game.ball}};
 }

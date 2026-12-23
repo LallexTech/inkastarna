@@ -12,6 +12,7 @@ var camera: Camera3D
 var hud: FutsalHUD
 var audio: FutsalAudio
 var selected: FutsalAthlete
+var locked_target: FutsalAthlete
 var scorer: FutsalAthlete
 var challenger: FutsalAthlete
 var home_fighter: FutsalAthlete
@@ -167,6 +168,70 @@ func player_movement() -> Vector3:
 	var right := forward.cross(Vector3.UP)
 	return (right*raw.x-forward*raw.z).limit_length(1)
 
+func valid_lock(p: FutsalAthlete) -> bool:
+	return p!=null and selected!=null and p.team!=selected.team and p.visible and p.penalty<=0 and flat(p.global_position-selected.global_position).length()<=12
+
+func update_target_lock() -> void:
+	if not valid_lock(locked_target): locked_target = null
+	if not hud.pressed("target"): return
+	if locked_target!=null:
+		locked_target = null
+		return
+	if selected==null: return
+	var best_score := INF
+	for p in players:
+		if not valid_lock(p): continue
+		var offset := flat(p.global_position-selected.global_position)
+		var score := offset.length()+(1-selected.facing.dot(offset.normalized()))*2
+		if score<best_score:
+			best_score = score
+			locked_target = p
+
+func begin_grab(p: FutsalAthlete, target: FutsalAthlete) -> bool:
+	if p.cooldown>0 or p.stunned>0 or p.down_time>0 or p.jump_height>0 or p.stamina<24 or p.grapple_by>=0 or p.grapple_target>=0: return false
+	p.stamina -= 24
+	p.cooldown = 1.8
+	p.action("grapple",.95)
+	if target==null or target.team==p.team or target.penalty>0 or target.down_time>0 or target.dodge_window>0 or target.jump_height>.22 or target.grapple_by>=0 or target.grapple_target>=0: return false
+	var offset := flat(target.global_position-p.global_position)
+	if offset.length()>1.55 or (offset.length_squared()>.001 and p.facing.dot(offset.normalized())<-.1): return false
+	var direction := offset.normalized()
+	if direction.length_squared()<.001: direction = p.facing
+	var approach := maxf(0,offset.length()-p.contact_radius()-target.contact_radius()-.10)
+	p.global_position += direction*approach
+	p.grapple_time = .95
+	p.grapple_target = target.slot
+	p.grapple_direction = direction
+	p.facing = direction
+	target.facing = direction
+	p.visual.rotation.y = atan2(direction.x,direction.z)
+	target.visual.rotation.y = atan2(direction.x,direction.z)
+	p.blocking = false
+	target.blocking = false
+	target.grapple_by = p.slot
+	target.velocity = Vector3.ZERO
+	target.action("grabbed",.95)
+	return true
+
+func tick_grapples(delta: float) -> void:
+	for p in players:
+		if p.grapple_target<0: continue
+		p.grapple_time = maxf(0,p.grapple_time-delta)
+		if p.grapple_time>0: continue
+		var target := players[p.grapple_target]
+		if target.grapple_by==p.slot:
+			target.grapple_by = -1
+			target.receive_throw(p.grapple_direction)
+			impact_effect(target.global_position+Vector3.UP*.6,true)
+			audio.play_sound("hit")
+		p.grapple_target = -1
+		p.action_remaining = 0
+
+func attack_target(p: FutsalAthlete, duel: bool) -> FutsalAthlete:
+	if duel: return away_fighter if p.team==0 else home_fighter
+	if p==selected and valid_lock(locked_target): return locked_target
+	return closest_rival(p)
+
 func online_step(delta: float) -> void:
 	var move := player_movement()
 	var duel := rules.phase == FutsalRules.Phase.DUEL
@@ -175,6 +240,7 @@ func online_step(delta: float) -> void:
 	var shoot := hud.pressed("shoot")
 	var pass_ball := hud.pressed("pass")
 	online.submit({"x":move.x,"z":move.z,"guard":hud.down("guard"),"sprint":hud.down("sprint"),
+		"jump":hud.pressed("jump"),"grab":hud.pressed("grab"),"targetSlot":locked_target.slot if locked_target!=null else -1,
 		"light":light or (duel and pass_ball),"heavy":heavy or (duel and shoot),
 		"shoot":shoot and not duel,"pass":pass_ball and not duel,"dodge":hud.pressed("dodge"),
 		"special":hud.pressed("special"),"switch":hud.pressed("switch")},delta)
@@ -188,6 +254,7 @@ func online_step(delta: float) -> void:
 	if selected != players[slot]:
 		if selected != null: selected.set_selected(false)
 		selected = players[slot]
+		locked_target = null
 		selected.set_selected(true)
 		if camera_mode == CameraMode.FOLLOW:
 			camera_yaw = atan2(selected.facing.x,selected.facing.z)
@@ -231,6 +298,11 @@ func online_step(delta: float) -> void:
 			p.visual.rotation.y = lerp_angle(p.visual.rotation.y,atan2(p.facing.x,p.facing.z),1 if snap else minf(1,delta*18))
 		p.health = float(entry.get("hp",100))
 		p.stamina = float(entry.get("stamina",100))
+		p.guard_energy = float(entry.get("guardEnergy",100))
+		p.guard_lock = float(entry.get("guardLock",0))
+		p.jump_height = float(entry.get("jumpHeight",0))
+		p.grapple_target = int(entry.get("grappleTarget",-1))
+		p.grapple_by = int(entry.get("grappleBy",-1))
 		p.penalty = float(entry.get("penalty",0))
 		p.ability_cooldown = float(entry.get("boostCooldown",0))
 		var human_name := str(entry.get("name",""))
@@ -249,6 +321,9 @@ func online_step(delta: float) -> void:
 		p.hit_sequence = int(entry.get("hitSeq",0))
 		p.update_reaction_pose(delta)
 		var clip := str(entry.get("clip","idle"))
+		p.air_attack = clip == "jumpkick"
+		if clip == "jumpkick": clip = "kick"
+		elif clip == "jump": clip = "idle"
 		if clip == "fall":
 			p.play_clip("hit" if p.down_duration-p.down_time < .22 else "idle")
 		elif clip != p.current_animation:
@@ -327,6 +402,7 @@ func _physics_process(delta: float) -> void:
 	if hud.pressed("quality"):
 		quality_override = 1 if quality_override < 0 else (0 if quality_override == 1 else -1)
 		if quality_override >= 0: apply_render_quality(quality_override == 1)
+	update_target_lock()
 	if online != null:
 		online_step(delta)
 		update_camera(delta)
@@ -339,7 +415,8 @@ func _physics_process(delta: float) -> void:
 		publish_smoke()
 		return
 	var previous_positions := FutsalContacts.positions(players)
-	for p in players: p.tick_reaction(delta)
+	if rules.phase in [FutsalRules.Phase.FOOTBALL,FutsalRules.Phase.DUEL]: tick_grapples(delta)
+	for p in players: p.tick_reaction(delta,rules.phase == FutsalRules.Phase.DUEL)
 	rules.tick(delta)
 	status_time = maxf(0,status_time-delta)
 	possession_lock = maxf(0,possession_lock-delta)
@@ -371,6 +448,8 @@ func publish_smoke() -> void:
 	for p in players: positions.append([p.global_position.x,p.global_position.z])
 	var state := {"phase":rules.phase,"clock":rules.clock,"players":players.size(),
 		"x":selected.global_position.x,"z":selected.global_position.z,"selected":selected.slot,
+		"health":selected.health,"guardEnergy":selected.guard_energy,"jumpHeight":selected.jump_height,
+		"target":locked_target.slot if locked_target!=null else -1,"grappleTarget":selected.grapple_target,
 		"score":rules.score,"positions":positions,"online":online!=null and online.connected,
 		"tick":online_tick,"animation":selected.current_animation,"camera":hud.camera_name,"fps":Engine.get_frames_per_second(),"lowQuality":low_quality,
 		"networkStatus":online.status if online!=null else "offline"}
@@ -404,11 +483,14 @@ func football_step(delta: float) -> void:
 	var human_dodge := hud.pressed("dodge")
 	var human_special := hud.pressed("special")
 	for p in players:
-		if p.penalty > 0: continue
+		if p.penalty > 0 or p.grapple_by>=0 or p.grapple_target>=0: continue
 		var intent: Vector3
 		if p == selected:
 			intent = move
 			p.drive(intent,hud.down("sprint"),hud.down("guard"),delta)
+			if valid_lock(locked_target): p.face_target(locked_target,delta)
+			if hud.pressed("jump"): p.jump()
+			if hud.pressed("grab"): begin_grab(p,attack_target(p,false))
 			if human_special and p.activate_boost():
 				announce("SUPER!",p.ability_id if not p.ability_id.is_empty() else "Arcade speed boost",1.3)
 			if human_shoot: kick_ball(p,false)
@@ -483,6 +565,7 @@ func kick_ball(p: FutsalAthlete, passing: bool, power: float = 18.0) -> bool:
 	return true
 
 func switch_player() -> void:
+	locked_target = null
 	if selected!=null: selected.set_selected(false)
 	var best: FutsalAthlete = null
 	var distance: float = INF
@@ -500,7 +583,7 @@ func closest_rival(p: FutsalAthlete, outfield_only: bool = false) -> FutsalAthle
 	return FutsalAI.nearest(p.global_position,players,1-p.team,not outfield_only)
 
 func perform_attack(p: FutsalAthlete, heavy: bool, duel: bool) -> void:
-	var target: FutsalAthlete = (away_fighter if p.team==0 else home_fighter) if duel else closest_rival(p)
+	var target: FutsalAthlete = attack_target(p,duel)
 	if FutsalCombat.attack(p,target,heavy,duel):
 		audio.play_sound("hit")
 		camera_shake = 0.28 if heavy else 0.12
@@ -510,6 +593,11 @@ func perform_attack(p: FutsalAthlete, heavy: bool, duel: bool) -> void:
 
 func begin_goal(side: int) -> void:
 	if not rules.record_goal(side): return
+	locked_target = null
+	for p in players:
+		p.grapple_time = 0
+		p.grapple_target = -1
+		p.grapple_by = -1
 	scorer = null
 	if ball.last_touch>=0 and ball.last_touch<players.size() and players[ball.last_touch].team==side and players[ball.last_touch].penalty<=0:
 		scorer=players[ball.last_touch]
@@ -529,6 +617,7 @@ func begin_goal(side: int) -> void:
 	audio.play_sound("goal")
 
 func start_duel() -> void:
+	locked_target = null
 	if scorer==null or challenger==null or scorer.penalty>0 or challenger.penalty>0:
 		rules.transition(FutsalRules.Phase.RESTART,1)
 		return
@@ -557,18 +646,25 @@ func duel_step(delta: float) -> void:
 		rules.transition(FutsalRules.Phase.RESTART,1)
 		return
 	var move := player_movement()
-	home_fighter.drive(move,hud.down("sprint"),hud.down("guard"),delta)
+	var home_free := home_fighter.grapple_by<0 and home_fighter.grapple_target<0
+	var away_free := away_fighter.grapple_by<0 and away_fighter.grapple_target<0
+	if home_free:
+		home_fighter.drive(move,hud.down("sprint"),hud.down("guard"),delta)
+		if valid_lock(locked_target): home_fighter.face_target(locked_target,delta)
+		if hud.pressed("jump"): home_fighter.jump()
 	ai_attack_timer-=delta
 	var gap: Vector3=flat(home_fighter.global_position-away_fighter.global_position)
 	var ai_move := FutsalAI.duel_intent(away_fighter,home_fighter)
 	var guard: bool = gap.length()<1.8 and home_fighter.action_remaining>0 and ai_attack_timer>0.15
-	away_fighter.drive(ai_move,false,guard,delta)
-	away_fighter.facing=gap.normalized()
-	if move.length_squared()<0.04 and home_fighter.action_remaining<=0: home_fighter.facing=-gap.normalized()
-	if hud.pressed("light") or hud.pressed("pass"): perform_attack(home_fighter,false,true)
-	if hud.pressed("heavy") or hud.pressed("shoot"): perform_attack(home_fighter,true,true)
-	if hud.pressed("dodge"): home_fighter.dodge(move)
-	if hud.pressed("special"): home_fighter.activate_boost()
+	if away_free: away_fighter.drive(ai_move,false,guard,delta)
+	if away_free: away_fighter.facing=gap.normalized()
+	if home_free and move.length_squared()<0.04 and home_fighter.action_remaining<=0: home_fighter.facing=-gap.normalized()
+	if home_free:
+		if hud.pressed("grab"): begin_grab(home_fighter,away_fighter)
+		if hud.pressed("light") or hud.pressed("pass"): perform_attack(home_fighter,false,true)
+		if hud.pressed("heavy") or hud.pressed("shoot"): perform_attack(home_fighter,true,true)
+		if hud.pressed("dodge"): home_fighter.dodge(move)
+		if hud.pressed("special"): home_fighter.activate_boost()
 	if ai_attack_timer<=0 and gap.length()<1.8:
 		perform_attack(away_fighter,away_fighter.health<55 or int(rules.phase_time)%3==0,true)
 		ai_attack_timer=0.65
@@ -600,6 +696,7 @@ func end_duel(loser: FutsalAthlete) -> void:
 	audio.play_sound("whistle")
 
 func resume_football() -> void:
+	locked_target = null
 	ball.visible=true
 	ball.collision_layer=1
 	ball.collision_mask=3
@@ -643,6 +740,10 @@ func update_camera(delta: float) -> void:
 	if focus == null: return
 	if not focus.visible and home_fighter != null: focus = home_fighter
 	if not focus.visible: focus = selected
+	if camera_mode == CameraMode.FOLLOW and valid_lock(locked_target):
+		var toward := flat(locked_target.global_position-focus.global_position)
+		if toward.length_squared()>.01:
+			camera_yaw = lerp_angle(camera_yaw,atan2(toward.x,toward.z),minf(1,delta*8))
 	var forward := Vector3(sin(camera_yaw),0,cos(camera_yaw))
 	var target := focus.global_position+Vector3.UP*1.22+forward*.85
 	var desired := focus.global_position-forward*3.65+forward.cross(Vector3.UP)*.52+Vector3.UP*1.95
@@ -715,7 +816,20 @@ func update_hud() -> void:
 		hud.player_name=selected.display_name
 		hud.stamina=selected.stamina
 		hud.health=selected.health
+		hud.guard_energy=selected.guard_energy
+		hud.guard_lock=selected.guard_lock
 		hud.special=selected.ability_cooldown
+	hud.target_name = locked_target.display_name if valid_lock(locked_target) else ""
+	hud.target_health = locked_target.health if valid_lock(locked_target) else 100
+	hud.fighter_indicators.clear()
+	for p in players:
+		if p==selected or not p.visible or (p.health>=99.9 and p!=locked_target): continue
+		var above := p.global_position+Vector3.UP*(2.68*p.body_dimensions.y+p.jump_height)
+		if camera.is_position_behind(above): continue
+		var at := camera.unproject_position(above)
+		if not Rect2(Vector2.ZERO,hud.size).has_point(at): continue
+		var chest := camera.unproject_position(p.global_position+Vector3.UP*(1.15*p.body_dimensions.y+p.jump_height))
+		hud.fighter_indicators.append({"at":at,"chest":chest,"health":p.health,"locked":p==locked_target,"enemy":selected==null or p.team!=selected.team})
 	hud.message=""
 	hud.submessage=""
 	match rules.phase:

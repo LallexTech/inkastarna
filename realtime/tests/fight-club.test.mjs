@@ -111,7 +111,7 @@ test("players cannot overlap or cross each other, including fast movement", asyn
   assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>=r-.001,"wall does not trap players");
 });
 
-test("match hits stagger, accumulate and knock down before recovery", () => {
+test("match hits reduce health, stagger and knock down at zero before recovery", () => {
   const game=createMatch();
   joinMatch(game,{playerId:"a",name:"A"});joinMatch(game,{playerId:"b",name:"B"});
   for(const p of game.players)if(p.slot!==0&&p.slot!==5)p.penalty=100;
@@ -125,11 +125,14 @@ test("match hits stagger, accumulate and knock down before recovery", () => {
   }
   hit();
   assert.ok(b.stun>0&&b.impactX>0&&b.balance<100);
-  assert.equal(b.downTime,0);
+  assert.ok(b.hp<100&&b.hp>0);
   hit();
-  assert.ok(b.downTime>1&&b.clip==="fall");
-  for(let i=0;i<30;i++)stepMatch(game);
   assert.equal(b.downTime,0);
+  hit();hit();
+  assert.ok(b.hp===0&&b.downTime>=2.65&&b.clip==="fall");
+  for(let i=0;i<55;i++)stepMatch(game);
+  assert.equal(b.downTime,0);
+  assert.equal(b.hp,100);
   assert.ok(b.balance>=65);
 });
 
@@ -140,4 +143,62 @@ test("new rounds retain joined players and their profiles",()=>{
   stepMatch(game);
   const player=game.players.find(p=>p.owner==="a");
   assert.equal(player.model,"tony");assert.equal(player.profile.speed,5);assert.equal(player.profile.size,4);
+});
+
+function combatPair() {
+  const game=createMatch();
+  joinMatch(game,{playerId:"a",name:"A"});joinMatch(game,{playerId:"b",name:"B"});
+  for(const p of game.players)if(p.slot!==0&&p.slot!==5)p.penalty=100;
+  const a=game.players[0],b=game.players[5];
+  Object.assign(a,{x:-.65,z:0,fx:1,fz:0});
+  Object.assign(b,{x:.65,z:0,fx:-1,fz:0});
+  game.ball.x=9;game.ball.z=6;
+  return {game,a,b};
+}
+const send=(game,id,input)=>acceptInput(game,id,{type:"input",x:0,z:0,...input});
+
+test("guard absorbs front hits, drains, breaks and recovers after release",()=>{
+  const {game,a,b}=combatPair();
+  for(let i=0;i<5;i++){send(game,"b",{guard:true});stepMatch(game);}
+  send(game,"a",{heavy:true});stepMatch(game);
+  assert.ok(b.hp>90&&b.hp<100&&b.guardEnergy<80);
+  for(let i=0;i<85;i++){send(game,"b",{guard:true});stepMatch(game);}
+  assert.equal(b.guard,false);assert.ok(b.guardLock>0);
+  for(let i=0;i<100;i++){send(game,"b",{});stepMatch(game);}
+  assert.ok(b.guardEnergy>90&&b.guardLock===0);
+});
+
+test("target lock faces and attacks the selected rival, and rejects teammates",()=>{
+  const {game,a,b}=combatPair();
+  const other=game.players[6];
+  Object.assign(other,{penalty:0,x:-.65,z:1.3,fx:0,fz:-1});
+  send(game,"a",{targetSlot:6,heavy:true});stepMatch(game);
+  assert.equal(a.lockSlot,6);assert.ok(a.fz>.9);
+  assert.equal(b.hp,100);assert.ok(other.hp<100);
+  send(game,"a",{targetSlot:1});stepMatch(game);
+  assert.equal(a.lockSlot,-1);
+});
+
+test("jump kicks have an airborne attack and land",()=>{
+  const {game,a,b}=combatPair();
+  send(game,"a",{jump:true,targetSlot:5});stepMatch(game);
+  for(let i=0;i<4;i++)stepMatch(game);
+  assert.ok(a.jumpHeight>.22);
+  send(game,"a",{heavy:true,targetSlot:5});stepMatch(game);
+  assert.equal(a.clip,"jumpkick");assert.ok(b.hp<75);
+  for(let i=0;i<16;i++)stepMatch(game);
+  assert.equal(a.jumpHeight,0);
+});
+
+test("a close grab holds both players, throws and preserves remaining health on recovery",()=>{
+  const {game,a,b}=combatPair();
+  send(game,"a",{grab:true,targetSlot:5});stepMatch(game);
+  assert.equal(a.grappleTarget,5);assert.equal(b.grappleBy,0);
+  assert.equal(b.clip,"grabbed");
+  const x=b.x;
+  for(let i=0;i<20;i++){send(game,"b",{x:1,heavy:true});stepMatch(game);}
+  assert.ok(b.downTime>2.5&&b.hp===70&&b.clip==="fall");
+  assert.equal(b.grappleBy,-1);assert.ok(b.x>=x-.1);
+  for(let i=0;i<55;i++){send(game,"b",{});stepMatch(game);}
+  assert.equal(b.downTime,0);assert.equal(b.hp,70);
 });

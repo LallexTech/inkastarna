@@ -14,4 +14,11 @@
 .form label{width:100%;font-size:.85rem;color:#c4d2e0}
 .form input{width:112px;background:#0d1928;color:#fff;border:1px solid #50677d;border-radius:8px;padding:11px;font:inherit;letter-spacing:.13em}
 .error{color:#ffaaa0!important}.hint,.back{color:#a7bacd;font-size:.9rem}.back{text-decoration:underline}
+.guide{margin:14px 0 20px;padding:16px 20px;background:#152337;border:1px solid #33475e;border-radius:12px}
+.guide summary{cursor:pointer;font-weight:750;color:#ffcb70}
+.guide dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px}
+.guide dl div{display:flex;gap:12px;align-items:baseline}
+.guide dt{min-width:55px;font-weight:750;color:#ffcb70}.guide dd{margin:0;color:#c4d2e0}
+.guide p{color:#a7bacd;font-size:.9rem}
 @media(max-width:650px){.cards{grid-template-columns:1fr}.hero{padding:28px 20px}.page{margin-top:16px}}
+@media(max-width:650px){.guide dl{grid-template-columns:1fr}}

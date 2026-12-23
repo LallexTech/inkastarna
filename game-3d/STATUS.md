@@ -29,7 +29,7 @@ Updated 2026-12-22. **M0 complete; M1 local vertical slice passed automated nati
 3. Start the existing app with npm run dev; open Fotbollsarenan → Futsal Fight Club. Test with an authenticated roster session; the standalone game works offline with defaults.
 4. Goal/duel acceptance: score, confirm one score increment, watch celebration, win/lose or wait for timeout, verify exactly one exclusion, resume football and verify player returns after 30 seconds of football time. Test multitouch and performance on a real phone before deployment. The headless smoke script covers key transitions but not visual feel.
 
-Controls: WASD/arrows or left stick; Shift/LB sprint; Space/A shoot; F/X pass; J punch; K/Y heavy attack/tackle; L/RB block; E/B dodge; Tab/left stick click switch; Q/right stick click super; G quality; R/Start restart. During a duel, X also punches and A also kicks. Tap buttons on touch screens.
+Controls: WASD/arrows or left stick to move. Shift/LB sprints, Space/A shoots, F/X passes, J punches, K/Y kicks or tackles, L/RB blocks and E/B dodges. H or D-pad down jumps. Press K while airborne for a jump kick. U or D-pad left grabs and throws a nearby rival. T or D-pad up toggles target lock. Tab/left stick click switches players, Q/right stick click activates the special, V changes camera, G changes quality and R/Start restarts. Touch screens have buttons for these actions. During a duel, X also punches and A also kicks.
 
 ## Repo layout
 
@@ -115,3 +115,11 @@ Existing /api/game-ticket uses short-lived HMAC signed room/character tokens, va
 - Godot smoke tests, asset and simulation tests, a ten-client capacity test,
   two-browser multiplayer and desktop/mobile Web exports passed locally.
   Real-device performance still needs measurement.
+
+## Combat iteration
+
+- Health decreases during football as well as duels. It regenerates after a pause outside duels. A zero-health knockdown lasts 2.7 seconds.
+- Target lock turns the fighter toward a nearby rival and follows the target with the camera. The lock releases when the rival leaves range.
+- Jump kicks use an airborne attack window. Close-range grabs play paired throw animations and knock the rival down for 2.7 seconds.
+- Blocking drains a separate meter. Front-facing blocks reduce damage, while exhaustion temporarily prevents blocking.
+- The authoritative multiplayer simulation validates target selection, jumps, throws and guard energy.
