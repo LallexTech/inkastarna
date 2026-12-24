@@ -2,13 +2,17 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
+const tracks = new Set(["keepers", "speed", "style", "team"]);
 
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return new Response(null, { status: 401 });
 
+  const track = new URL(request.url).searchParams.get("track");
+  if (track !== null && !tracks.has(track)) return new Response(null, { status: 404 });
+  const id = track === null ? "fight-club-anthem" : `fight-club-anthem-${track}`;
   const result = await db.query<{ audio: Buffer }>(
-    "SELECT audio FROM game_audio_asset WHERE id=$1", ["fight-club-anthem"],
+    "SELECT audio FROM game_audio_asset WHERE id=$1", [id],
   );
   const audio = result.rows[0]?.audio;
   if (!audio) return new Response(null, { status: 404 });
