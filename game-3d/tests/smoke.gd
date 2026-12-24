@@ -32,7 +32,7 @@ func run() -> void:
 		check(hats.size() == 1,"Santa hat attached: "+p.model_id)
 		if not hats.is_empty():
 			var hat_height: float = hats[0].get_child(0).global_position.y-p.global_position.y
-			check(hat_height > 1.65 and hat_height < 2.7,"Santa hat at head: "+p.model_id)
+			check(hat_height > 1.65*p.body_dimensions.y and hat_height < 2.7*p.body_dimensions.y,"Santa hat at head: "+p.model_id)
 		check(p.animation != null,"Imported animation player: "+p.model_id)
 		var skeletons := p.visual.find_children("*","Skeleton3D",true,false)
 		check(not skeletons.is_empty(),"Imported skeleton: "+p.model_id)
@@ -41,7 +41,7 @@ func run() -> void:
 			var head := skeleton.find_bone("Head")
 			check(head >= 0,"Head bone: "+p.model_id)
 			if head >= 0:
-				check(skeleton.get_bone_pose_scale(head).is_equal_approx(FutsalAthlete.FACE_DIMENSIONS[p.model_id]),"Face proportions: "+p.model_id)
+				check(skeleton.get_bone_pose_scale(head).is_equal_approx(p.face_scale(p.model_id)),"Face proportions: "+p.model_id)
 		if p.animation != null:
 			for clip: String in ["idle","run","punch","hook","kick","celebrate","block","dodge","hit","fall","slam","slammed","trip","tripped","jump","jumpkick","headbutt","headbutt_turn","uppercut","backfist","nelson","nelsoned","toss","tossed"]:
 				check(p.animation.has_animation(clip),"Imported clip: "+p.model_id+"/"+clip)
@@ -126,7 +126,7 @@ func run() -> void:
 	check("shoot" in ids and "pass" in ids and not "slide" in ids and not "guard" in ids,"Ball controls hide fighting buttons")
 	game.hud.has_ball = false
 	ids = game.hud.button_specs().map(func(button: Dictionary): return button["id"])
-	check("slide" in ids and "guard" in ids,"Defensive controls return without the ball")
+	check("heavy" in ids and not "slide" in ids and "guard" in ids,"Kick replaces the separate slide button")
 	first.reset_at(Vector3(-.65,0,0))
 	second.reset_at(Vector3(.65,0,0))
 	first.facing = Vector3.RIGHT
