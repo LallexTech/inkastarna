@@ -7,7 +7,7 @@ const HERO_STYLES := {
 	"tony": ["capbeard", "#e4ad85", "#4b3428"],
 	"joel": ["buzzed", "#87513b", "#241a17"],
 	"ahmet": ["shortpart", "#bd855f", "#251c19"],
-	"alexander": ["capbeard", "#dbab86", "#513b29"],
+	"alexander": ["shortbeard", "#dbab86", "#513b29"],
 	"teddy": ["slickback", "#e2b693", "#e4b85e"],
 	"chrille": ["shaved", "#e6b994", "#684533"],
 	"jesper": ["shaved", "#ddb18d", "#4f3729"],
@@ -17,8 +17,8 @@ const HERO_STYLES := {
 	"knug": ["capbeard", "#d6a17b", "#60432e"],
 	"martin": ["parted", "#e6b28c", "#684533"],
 	"jens": ["shortpart", "#e4ad85", "#49352a"],
-	"frigolito-blue": ["capbeard", "#dbab86", "#513b29"],
-	"frigolito-red": ["capbeard", "#dbab86", "#513b29"],
+	"frigolito-blue": ["shortbeard", "#dbab86", "#513b29"],
+	"frigolito-red": ["shortbeard", "#dbab86", "#513b29"],
 }
 const HERO_DIMENSIONS := {
 	"tony": Vector2(1.12,.91),
@@ -221,6 +221,8 @@ func load_model(id: String) -> void:
 		"Hair": Color(style[2]).lerp(Color(style[1]),.25 if id in ["tony","alexander","frigolito-blue","frigolito-red"] else 0),
 		"Brow": Color(style[2]).darkened(.22),
 		"HairLight": Color(style[2]).lerp(Color("#f4cd91"),0.19),
+		"Beard": Color("#874629"),
+		"BeardLight": Color("#ac6b44"),
 		"Kit": Color("#182e54") if team == 0 else Color("#642b36"),
 		"KitPanel": Color("#306fbc") if team == 0 else Color("#c74d40"),
 		"KitTrim": Color("#ffd56b"),
@@ -285,7 +287,7 @@ func detail_oval(parent: Node3D, point: Vector3, dimensions: Vector3, color: Col
 
 func add_character_details(skeleton: Skeleton3D, head: int, id: String, style: Array) -> void:
 	# Headwear and facial details follow the head bone.
-	if id in ["hampus","jesper","alexander","tony","frigolito-blue","frigolito-red"]:
+	if id in ["hampus","jesper","tony"]:
 		var cap := attached_detail(skeleton,head,Vector3.ZERO)
 		cap.name = "PlayerCap"
 		var cap_color := Color("#25364a") if id in ["jesper","hampus"] else Color("#34313b")
