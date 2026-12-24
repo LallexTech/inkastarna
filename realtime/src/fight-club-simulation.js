@@ -71,7 +71,7 @@ export function createMatch() {
       dodge:0,guardTime:0,guard:false,combo:0,comboTime:0,strikeCount:0,headbuttCount:0,boost:0,boostCooldown:0,
       clip:"idle",clipTime:0,input:null,inputAge:10,balance:100,balanceDelay:0,downTime:0,downDuration:0,impactX:0,impactZ:0,hitSeq:0,fallDir:-1,
       hpDelay:0,guardEnergy:100,guardDelay:0,guardLock:0,jumpHeight:0,jumpVelocity:0,airAttack:false,lockSlot:-1,
-      slideTime:0,slideX:0,slideZ:0,slideHit:false,slideBallHit:false,
+      slideTime:0,slideX:0,slideZ:0,slideHit:false,slideBallHit:false,slideRequest:0,slideRequestX:0,slideRequestZ:0,
       grappleTime:0,grappleTarget:-1,grappleBy:-1,grappleX:0,grappleZ:0,grappleCount:0,grappleVariant:"slam",grappleDuration:0,
       grabPrepareTime:0,grabPrepareTarget:-1,thrownFall:false};
   });
@@ -86,7 +86,7 @@ export function hydrateMatch(game) {
     p.impactX??=0;p.impactZ??=0;p.hitSeq??=0;p.fallDir??=-1;
     p.hpDelay??=0;p.guardEnergy??=100;p.guardDelay??=0;p.guardLock??=0;
     p.jumpHeight??=0;p.jumpVelocity??=0;p.airAttack??=false;p.lockSlot??=-1;
-    p.slideTime??=0;p.slideX??=0;p.slideZ??=0;p.slideHit??=false;p.slideBallHit??=false;
+    p.slideTime??=0;p.slideX??=0;p.slideZ??=0;p.slideHit??=false;p.slideBallHit??=false;p.slideRequest??=0;p.slideRequestX??=0;p.slideRequestZ??=0;
     p.grappleTime??=0;p.grappleTarget??=-1;p.grappleBy??=-1;p.grappleX??=0;p.grappleZ??=0;
     p.grappleCount??=0;p.grappleVariant??="slam";p.grappleDuration??=0;
     p.grabPrepareTime??=0;p.grabPrepareTarget??=-1;
@@ -355,14 +355,20 @@ function botInput(game,p) {
       heavy:d<1.8&&p.cooldown<=0&&game.tick%3===0,light:d<1.6&&p.cooldown<=0};
   }
   const chaser=nearest(game,ball.x,ball.z,p.team);
+  const ballDistance=length(ball.x-p.x,ball.z-p.z);
+  const carrying=(ball.last===p.slot&&ballDistance<1.65)||
+    (p===chaser&&ballDistance<.95&&length(ball.vx,ball.vz)<2);
+  const attackX=p.team===0?1:-1;
   let x=p.homeX+clamp(ball.x*.32,-3,3),z=p.homeZ+clamp(ball.z*.24,-2,2);
   if(p.role===4){x=p.team===0?-11.9:11.9;z=clamp(ball.z,-1.45,1.45);}
   else if(p===chaser){x=ball.x;z=ball.z;}
+  if(carrying&&p.role!==4){x=attackX*12;z=clamp(p.z*.72,-1.2,1.2);}
   const [dx,dz]=unit(x-p.x,z-p.z),d=length(x-p.x,z-p.z);
   const rival=nearest(game,p.x,p.z,1-p.team,true);
   const contact=rival&&length(rival.x-p.x,rival.z-p.z)<1.65&&length(ball.x-p.x,ball.z-p.z)<2.3;
   return {x:d>.2?dx:0,z:d>.2?dz:0,sprint:p===chaser,
-    shoot:length(ball.x-p.x,ball.z-p.z)<1.25,
+    shoot:length(ball.x-p.x,ball.z-p.z)<1.25&&
+      (p.role===4||p.x*attackX>5.5),
     light:!!contact&&(game.tick+p.slot*3)%17===0,heavy:!!contact&&(game.tick+p.slot*5)%43===0};
 }
 
@@ -464,7 +470,14 @@ export function stepMatch(game,dt=1/20) {
     }else{
       const ball=game.ball,d=length(ball.x-p.x,ball.z-p.z);
       slideContact(game,p);
-      const sliding=(input.slide||(running&&(input.heavy||input.fightHeavy||input.touchLeg)))&&startSlide(p,dx,dz);
+      const controlled=ball.last===p.slot&&d<=1.65;
+      if(!controlled&&(input.slide||(running&&(input.heavy||input.fightHeavy||input.touchLeg)))){
+        p.slideRequest=.35;
+        [p.slideRequestX,p.slideRequestZ]=dx||dz?[dx,dz]:[p.fx,p.fz];
+      }
+      if(controlled)p.slideRequest=0;
+      const sliding=p.slideRequest>0&&startSlide(p,p.slideRequestX,p.slideRequestZ);
+      p.slideRequest=sliding?0:Math.max(0,p.slideRequest-dt);
       if(input.grabHeld){
         let near=locked;
         if(!near||length(near.x-p.x,near.z-p.z)>1.55)near=nearest(game,p.x,p.z,1-p.team,true);

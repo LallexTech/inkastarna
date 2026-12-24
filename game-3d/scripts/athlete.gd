@@ -63,6 +63,8 @@ var guard_lock: float = 0.0
 var jump_height: float = 0.0
 var jump_velocity: float = 0.0
 var air_attack: bool = false
+var slide_request: float = 0
+var slide_request_direction: Vector3 = Vector3.ZERO
 var slide_time: float = 0
 var slide_direction: Vector3 = Vector3.ZERO
 var slide_hit: bool = false
@@ -320,6 +322,7 @@ func apply_profile(profile: Dictionary) -> void:
 
 func reset_at(at: Vector3) -> void:
 	slide_time = 0
+	slide_request = 0
 	slide_hit = false
 	slide_ball_hit = false
 	global_position = at
@@ -386,6 +389,18 @@ func jump() -> void:
 	air_attack = false
 	action_remaining = 0
 	play_clip("jump")
+
+func queue_slide(direction: Vector3) -> void:
+	slide_request = .35
+	slide_request_direction = direction if direction.length_squared() > .04 else facing
+
+func consume_slide(delta: float) -> bool:
+	if slide_request <= 0: return false
+	if start_slide(slide_request_direction):
+		slide_request = 0
+		return true
+	slide_request = maxf(0,slide_request-delta)
+	return false
 
 func start_slide(direction: Vector3) -> bool:
 	if cooldown > 0 or stunned > 0 or down_time > 0 or jump_height > 0 or stamina < 20 or grapple_by >= 0 or grapple_target >= 0 or grab_prepare_target >= 0:

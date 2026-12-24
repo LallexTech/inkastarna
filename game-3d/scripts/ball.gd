@@ -14,7 +14,7 @@ func _ready() -> void:
 	linear_damp = 0.24
 	angular_damp = 0.35
 	var physics := PhysicsMaterial.new()
-	physics.bounce = 0.46
+	physics.bounce = 0.24
 	physics.friction = 0.76
 	physics_material_override = physics
 	var collision := CollisionShape3D.new()

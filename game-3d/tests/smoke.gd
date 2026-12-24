@@ -100,7 +100,26 @@ func run() -> void:
 	var slide_health := second.health
 	game.resolve_slide(first)
 	check(second.health == slide_health,"A slide hits each rival once")
+	first.reset_at(Vector3(-.65,0,0))
+	first.facing = Vector3.RIGHT
+	first.queue_slide(Vector3.ZERO)
+	check(first.consume_slide(.016),"Slide starts using facing when the stick is released")
+	for i in range(12): first.drive(Vector3.ZERO,false,false,.1)
+	first.queue_slide(Vector3.ZERO)
+	check(first.consume_slide(.016),"Slide can start again after recovery")
+	first.stamina = 100
 	check(game.ball.collision_layer == 4 and (first.collision_mask & game.ball.collision_layer) == 0,"Running cannot step onto the ball")
+	game.rules.phase = FutsalRules.Phase.FOOTBALL
+	game.ball.reset(first.global_position+Vector3(.7,.22,0))
+	game.ball.last_touch = first.slot
+	check(game.controls_ball(first),"Ball carrier is recognized")
+	game.hud.phase = FutsalRules.Phase.FOOTBALL
+	game.hud.has_ball = true
+	var ids: Array = game.hud.button_specs().map(func(button: Dictionary): return button["id"])
+	check("shoot" in ids and "pass" in ids and not "slide" in ids and not "guard" in ids,"Ball controls hide fighting buttons")
+	game.hud.has_ball = false
+	ids = game.hud.button_specs().map(func(button: Dictionary): return button["id"])
+	check("slide" in ids and "guard" in ids,"Defensive controls return without the ball")
 	game.possession_lock = 0
 	game.ball.reset(Vector3(0,.3,0))
 	second.reset_at(second.home)
