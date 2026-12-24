@@ -10,7 +10,7 @@ const clips=['idle','run','punch','hook','kick','block','dodge','hit','celebrate
 const materials=['Skin','FaceSkin','Blush','Lid','EyeWhite','Iris','Pupil','Mouth',
   'Hair','HairLight','Brow','Kit','KitPanel','KitTrim','Shorts','Socks','Boot','Sole','Wrap','WrapTrim'];
 const io=new NodeIO();
-for(const variant of ['parted','buzzed','bearded','long','buns','slickback','shaved','capbeard','longbeard','shortpart']) {
+for(const variant of ['parted','buzzed','bearded','long','buns','slickback','shaved','capbeard','longbeard','shortpart','shortbeard']) {
   test(variant+' has a valid skinned cartoon rig and combat clips',async()=>{
     const root=(await io.read(path.join(folder,variant+'.glb'))).getRoot();
     assert.equal(root.listSkins().length,1);
@@ -42,6 +42,7 @@ for(const variant of ['parted','buzzed','bearded','long','buns','slickback','sha
     }
     const expected=variant==='shaved' ? materials.filter(m=>m!=='Hair' && m!=='HairLight') : variant==='buzzed' ? materials.filter(m=>m!=='HairLight') : materials;
     assert.ok(expected.every(m=>used.has(m)),'all intended surfaces are present');
+    if(variant==='shortbeard') assert.ok(used.has('Beard') && used.has('BeardLight'));
     for(const animation of root.listAnimations()) for(const channel of animation.listChannels()) {
       assert.ok(joints.includes(channel.getTargetNode()));
       const sampler=channel.getSampler(), times=sampler.getInput().getArray(), q=sampler.getOutput().getArray();

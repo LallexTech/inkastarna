@@ -29,7 +29,7 @@ func run() -> void:
 	check(game.players.size() == 10,"Ten athletes instantiated")
 	for p: FutsalAthlete in game.players:
 		var caps := p.visual.find_children("PlayerCap","Node3D",true,false)
-		check((caps.size() == 1) == (p.model_id in ["tony","alexander","jesper","hampus"]),"Correct cap: "+p.model_id)
+		check((caps.size() == 1) == (p.model_id in ["tony","jesper","hampus"]),"Correct cap: "+p.model_id)
 		check(p.animation != null,"Imported animation player: "+p.model_id)
 		var skeletons := p.visual.find_children("*","Skeleton3D",true,false)
 		check(not skeletons.is_empty(),"Imported skeleton: "+p.model_id)

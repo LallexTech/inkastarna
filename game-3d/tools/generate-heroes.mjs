@@ -9,7 +9,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const source = path.join(here, 'hero-source');
 const destination = path.join(here, '../assets/heroes');
 const io = new NodeIO();
-const variants = ['parted', 'buzzed', 'bearded', 'long', 'buns', 'slickback', 'shaved', 'capbeard', 'longbeard', 'shortpart'];
+const variants = ['parted', 'buzzed', 'bearded', 'long', 'buns', 'slickback', 'shaved', 'capbeard', 'longbeard', 'shortpart', 'shortbeard'];
 
 async function readSource() {
   const json = JSON.parse(fs.readFileSync(path.join(source, 'Superhero_Male_FullBody.gltf'), 'utf8'));
@@ -242,6 +242,8 @@ function materials(doc) {
     mouth: make('Mouth', '#682a28'),
     hair: make('Hair', '#36221b', .58).setDoubleSided(true),
     hairLight: make('HairLight', '#604233', .58).setDoubleSided(true),
+    beard: make('Beard', '#a85b32', .7).setDoubleSided(true),
+    beardLight: make('BeardLight', '#c78450', .7).setDoubleSided(true),
     brow: make('Brow', '#4a3025', .7).setDoubleSided(true),
     kit: make('Kit', '#17375e'),
     panel: make('KitPanel', '#2765a5'),
