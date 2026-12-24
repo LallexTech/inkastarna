@@ -11,6 +11,7 @@ var player_name: String = ""
 var rival_name: String = ""
 var stamina: float = 100
 var slide_recovery: float = 0
+var can_slide: bool = false
 var health: float = 100
 var guard_energy: float = 100
 var guard_lock: float = 0
@@ -82,7 +83,7 @@ func button_specs() -> Array[Dictionary]:
 	var bottom: float = size.y-72
 	var duel: bool = phase == FutsalRules.Phase.DUEL
 	var specs: Array[Dictionary] = [
-		{"id":"shoot" if not duel and has_ball else "heavy","label":"SKOTT" if not duel and has_ball else "SPARK","at":Vector2(right,bottom),"r":50.0},
+		{"id":"shoot" if not duel and has_ball else "heavy","label":"SKOTT" if not duel and has_ball else ("GLID" if can_slide and not duel else "SPARK"),"at":Vector2(right,bottom),"r":50.0},
 		{"id":"pass" if not duel and has_ball else "light","label":"PASS" if not duel and has_ball else "SLAG","at":Vector2(right-100,bottom),"r":38.0},
 		{"id":"jump","label":"HOPP","at":Vector2(right,bottom-108),"r":39.0},
 		{"id":"menu","label":"•••","at":Vector2(size.x-48,164),"r":30.0}
@@ -91,8 +92,6 @@ func button_specs() -> Array[Dictionary]:
 		specs.append({"id":"guard","label":"BLOCK","at":Vector2(right-99,bottom-99),"r":38.0})
 	if not duel:
 		specs.append({"id":"switch","label":"BYT","at":Vector2(right-192,bottom),"r":32.0})
-		if not has_ball:
-			specs.append({"id":"slide","label":"GLID","at":Vector2(right-192,bottom-90),"r":32.0})
 	if menu_open:
 		for i: int in range(5):
 			var id: String = ["dodge","special","camera","quality","target"][i]
@@ -269,7 +268,7 @@ func _draw() -> void:
 			var id: String = spec["id"]
 			draw_circle(at,rad,Color(0.94,0.69,0.27,0.87) if id in ["shoot","heavy"] else Color(0.08,0.15,0.23,0.84))
 			draw_arc(at,rad,0,TAU,40,GOLD if id=="guard" and grab_warning>0 else Color("#c1d0df"),4 if id=="guard" and grab_warning>0 else 2,true)
-			if id=="slide" and slide_recovery>0:
+			if id=="heavy" and slide_recovery>0:
 				draw_arc(at,rad-3,-PI/2,-PI/2+TAU*(1-clampf(slide_recovery/.5,0,1)),40,GOLD,4,true)
 			if id=="guard":
 				var shield := PackedVector2Array([at+Vector2(-9,-12),at+Vector2(9,-12),at+Vector2(8,0),at+Vector2(0,6),at+Vector2(-8,0)])
@@ -281,7 +280,7 @@ func _draw() -> void:
 		text_at(touch_help,Vector2(cx-275,size.y-15),550,16,LIGHT)
 	else:
 		panel(Rect2(cx-410,size.y-52,820,34),Color(0.055,0.10,0.16,0.90))
-		var help: String = "WASD Rör · J/K Slå/sparka · L Block · H Hopp · U Grepp · T Sikta" if duel else "WASD Rör · Space Skott · F Pass · Shift+K Glid · H+K Flykick · U Grepp · Tab Byt"
+		var help: String = "WASD Rör · J/K Slå/sparka · L Block · H Hopp · U Grepp · T Sikta" if duel else "WASD Rör · Space Skott · F Pass · Spring + K Glid · H+K Flykick · U Grepp · Tab Byt"
 		text_at(help,Vector2(cx-405,size.y-29),810,15)
 		text_at(camera_name+" · R Restart · G Quality",Vector2(15,size.y-15),240,12,Color("#9eb2c7"),HORIZONTAL_ALIGNMENT_LEFT)
 	if grab_warning>0:

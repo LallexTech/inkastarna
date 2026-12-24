@@ -1,23 +1,28 @@
 // Authoritative, fixed-step simulation for the 3D client. Coordinates are Godot X/Z.
 const homes=[[-3,0],[-5,-4],[-7,3.8],[-9,-2],[-11.8,0]];
-const models=["tony","joel","ahmet","alexander","teddy","chrille","jesper","hampus","henrik","roger"];
+const models=["tony","joel","ahmet","alexander","teddy","knug","jesper","hampus","martin","roger"];
 const neutral=()=>({speed:3,acceleration:3,size:3,tackling:3,abilityId:null});
 function modelFor(identity) {
   const ability=identity.gameProfile?.abilityId;
   if(ability==="rom-och-cola")return "tony";
   if(ability==="kaggen")return "ahmet";
   if(ability==="frigolit")return "frigolito";
+  if(ability==="taljes-harigaste")return "knug";
+  if(ability==="alltid-tvaa")return "martin";
+  if(ability==="stekare")return "jens";
+  const aliases={storhetsvansinne:"henrik",allahbakar:"roger",muslimen:"hampus","lang-som-fan":"jesper"};
+  if(aliases[ability])return aliases[ability];
   const name=String(identity.name).toLowerCase().trim().split(/\s+/)[0];
-  return models.includes(name)?name:null;
+  return models.includes(name)||["chrille","henrik","jens"].includes(name)?name:name==="daniel"?"knug":name==="alex"?"alexander":null;
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t);};
 const length=(x,z)=>Math.hypot(x,z);
 const unit=(x,z)=>{const n=length(x,z);return n>0.0001?[x/n,z/n]:[0,0];};
-const actions=["light","heavy","fightHeavy","headbutt","touchLeg","dodge","jump","slide","grab","shoot","pass","special","switch"];
+const actions=["light","heavy","fightHeavy","headbutt","touchLeg","dodge","jump","grab","shoot","pass","special","switch"];
 const MAX_LOCK_DISTANCE=12, DOWN_SECONDS=5.4;
 // Torso widths match the character silhouettes in athlete.gd.
-const widths={tony:1.24,joel:1.02,ahmet:1.34,alexander:1.06,teddy:1.13,chrille:1.16,jesper:.98,hampus:1.02,henrik:1.08,roger:1.25,frigolito:1.12};
+const widths={tony:1.12,joel:1,ahmet:1.42,alexander:.76,teddy:1.38,knug:1.40,martin:.76,jens:.96,chrille:1.16,jesper:.73,hampus:1.02,henrik:1.08,roger:1.25,frigolito:.76};
 export function playerRadius(p) {
   return .37*(widths[p.model]??1)*(1+((p.profile?.size??3)-3)*.045);
 }
@@ -499,13 +504,15 @@ export function stepMatch(game,dt=1/20) {
       const ball=game.ball,d=length(ball.x-p.x,ball.z-p.z);
       slideContact(game,p);
       const controlled=ball.carrier===p.slot;
-      if(!controlled&&(input.slide||(input.sprint===true&&(input.heavy||input.fightHeavy||input.touchLeg)))){
+      const canSlide=length(p.vx,p.vz)>=3.2&&length(input.x??0,input.z??0)>=.65&&p.jumpHeight<=0;
+      if(!controlled&&canSlide&&p.slideTime<=0&&(input.heavy||input.fightHeavy||input.touchLeg)){
         p.slideRequest=1.1;
         [p.slideRequestX,p.slideRequestZ]=dx||dz?[dx,dz]:[p.fx,p.fz];
       }
-      if(controlled)p.slideRequest=0;
-      const sliding=p.slideRequest>0&&startSlide(p,p.slideRequestX,p.slideRequestZ);
-      p.slideRequest=sliding?0:Math.max(0,p.slideRequest-dt);
+      if(controlled||!canSlide)p.slideRequest=0;
+      const started=p.slideRequest>0&&startSlide(p,p.slideRequestX,p.slideRequestZ);
+      p.slideRequest=started?0:Math.max(0,p.slideRequest-dt);
+      const sliding=started||p.slideRequest>0||p.slideTime>0;
       if(input.grabHeld){
         let near=locked;
         if(!near||length(near.x-p.x,near.z-p.z)>1.55)near=nearest(game,p.x,p.z,1-p.team,true);
@@ -574,7 +581,7 @@ export function snapshot(game,slot) {
       const source=grappleBy>=0?game.players[grappleBy]:p;
       const grappleVariant=source?.grappleVariant??"slam";
       const grappleProgress=source?.grappleTarget>=0?clamp(1-source.grappleTime/Math.max(.01,source.grappleDuration),0,1):0;
-      return {slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,human:owner!==null,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir,guardEnergy,guardLock,jumpHeight,slideTime,slideRecovery,grappleTarget,grappleBy,grappleVariant,grappleProgress,grabPrepareTime:p.grabPrepareTime,grabPrepareTarget:p.grabPrepareTarget,thrownFall:p.thrownFall};
+      return {canSlide:length(p.vx,p.vz)>=3.2&&jumpHeight<=0,slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,human:owner!==null,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir,guardEnergy,guardLock,jumpHeight,slideTime,slideRecovery,grappleTarget,grappleBy,grappleVariant,grappleProgress,grabPrepareTime:p.grabPrepareTime,grabPrepareTarget:p.grabPrepareTarget,thrownFall:p.thrownFall};
     }),
     ball:{...game.ball}};
 }
