@@ -461,6 +461,7 @@ func online_step(delta: float) -> void:
 		p.guard_lock = float(entry.get("guardLock",0))
 		p.jump_height = float(entry.get("jumpHeight",0))
 		p.slide_time = float(entry.get("slideTime",0))
+		p.slide_recovery = float(entry.get("slideRecovery",0))
 		p.grapple_target = int(entry.get("grappleTarget",-1))
 		p.grapple_by = int(entry.get("grappleBy",-1))
 		p.grapple_variant = str(entry.get("grappleVariant","slam"))
@@ -1120,6 +1121,7 @@ func update_hud() -> void:
 	if selected!=null:
 		hud.player_name=selected.display_name
 		hud.stamina=selected.stamina
+		hud.slide_recovery=selected.slide_recovery
 		hud.health=selected.health
 		hud.guard_energy=selected.guard_energy
 		hud.guard_lock=selected.guard_lock
