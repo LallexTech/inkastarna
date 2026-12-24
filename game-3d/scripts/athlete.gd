@@ -66,6 +66,7 @@ var air_attack: bool = false
 var slide_request: float = 0
 var slide_request_direction: Vector3 = Vector3.ZERO
 var slide_time: float = 0
+var slide_recovery: float = 0
 var slide_direction: Vector3 = Vector3.ZERO
 var slide_hit: bool = false
 var slide_ball_hit: bool = false
@@ -197,7 +198,9 @@ func load_model(id: String) -> void:
 	if not skeletons.is_empty():
 		var skeleton := skeletons[0] as Skeleton3D
 		var head := skeleton.find_bone("Head")
-		if head >= 0: skeleton.set_bone_pose_scale(head,FACE_DIMENSIONS.get(id,Vector3.ONE))
+		if head >= 0:
+			skeleton.set_bone_pose_scale(head,FACE_DIMENSIONS.get(id,Vector3.ONE))
+			add_santa_hat(skeleton,head)
 	var colors := {
 		"Skin": Color(style[1]),
 		"FaceSkin": Color(style[1]),
@@ -237,6 +240,47 @@ func load_model(id: String) -> void:
 			if animation.has_animation(clip):
 				animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	play_clip("idle")
+func add_santa_hat(skeleton: Skeleton3D, head: int) -> void:
+	var attachment := BoneAttachment3D.new()
+	attachment.name = "SantaHatAttachment"
+	attachment.bone_name = skeleton.get_bone_name(head)
+	skeleton.add_child(attachment)
+	var hat := Node3D.new()
+	# Place the hat in model space at rest, then let the head bone animate it.
+	var rest := skeleton.get_bone_global_rest(head)
+	hat.transform = rest.affine_inverse() * skeleton.global_transform.affine_inverse() * visual.global_transform * Transform3D(Basis.IDENTITY,Vector3(0,2.14,-.015))
+	attachment.add_child(hat)
+	var red := FutsalArena.material(Color("#c91f32"))
+	var white := FutsalArena.material(Color("#fff0d6"))
+	var brim := MeshInstance3D.new()
+	var brim_mesh := CylinderMesh.new()
+	brim_mesh.top_radius = .245
+	brim_mesh.bottom_radius = .255
+	brim_mesh.height = .105
+	brim_mesh.radial_segments = 24
+	brim_mesh.material = white
+	brim.mesh = brim_mesh
+	hat.add_child(brim)
+	var cone := MeshInstance3D.new()
+	var cone_mesh := CylinderMesh.new()
+	cone_mesh.top_radius = .025
+	cone_mesh.bottom_radius = .23
+	cone_mesh.height = .36
+	cone_mesh.radial_segments = 24
+	cone_mesh.material = red
+	cone.mesh = cone_mesh
+	cone.position = Vector3(.045,.19,0)
+	cone.rotation.z = -.25
+	hat.add_child(cone)
+	var pom := MeshInstance3D.new()
+	var pom_mesh := SphereMesh.new()
+	pom_mesh.radius = .075
+	pom_mesh.height = .15
+	pom_mesh.material = white
+	pom.mesh = pom_mesh
+	pom.position = Vector3(.095,.37,0)
+	hat.add_child(pom)
+
 func contact_radius() -> float:
 	return .37*body_dimensions.x*(1+(size_rating-3)*.045)
 
@@ -335,6 +379,7 @@ func apply_profile(profile: Dictionary) -> void:
 
 func reset_at(at: Vector3) -> void:
 	slide_time = 0
+	slide_recovery = 0
 	slide_request = 0
 	slide_hit = false
 	slide_ball_hit = false
@@ -404,7 +449,7 @@ func jump() -> void:
 	play_clip("jump")
 
 func queue_slide(direction: Vector3) -> void:
-	slide_request = .35
+	slide_request = 1.1
 	slide_request_direction = direction if direction.length_squared() > .04 else facing
 
 func consume_slide(delta: float) -> bool:
@@ -416,14 +461,14 @@ func consume_slide(delta: float) -> bool:
 	return false
 
 func start_slide(direction: Vector3) -> bool:
-	if cooldown > 0 or stunned > 0 or down_time > 0 or jump_height > 0 or stamina < 20 or grapple_by >= 0 or grapple_target >= 0 or grab_prepare_target >= 0:
+	if cooldown > 0 or slide_time > 0 or slide_recovery > 0 or stunned > 0 or down_time > 0 or jump_height > 0 or grapple_by >= 0 or grapple_target >= 0 or grab_prepare_target >= 0:
 		return false
 	slide_direction = Vector3(direction.x,0,direction.z).normalized() if direction.length_squared() > .04 else facing
 	slide_time = .52
 	slide_hit = false
 	slide_ball_hit = false
-	stamina -= 20
-	cooldown = .9
+	stamina = maxf(0,stamina-8)
+	cooldown = .52
 	action("kick",.52)
 	return true
 
@@ -451,8 +496,13 @@ func activate_boost() -> bool:
 	return true
 
 func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
+	slide_recovery = maxf(0,slide_recovery-delta)
+	var was_sliding := slide_time > 0
 	slide_time = maxf(0,slide_time-delta)
 	cooldown = maxf(0,cooldown-delta)
+	if was_sliding and slide_time <= 0:
+		slide_recovery = .5
+		cooldown = maxf(cooldown,.5)
 	ability_cooldown = maxf(0,ability_cooldown-delta)
 	var was_boosted: bool = boost > 0
 	boost = maxf(0,boost-delta)
@@ -487,7 +537,7 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 			air_attack = false
 	var intent := direction.limit_length(1.0) if down_time <= 0 else Vector3.ZERO
 	if aftereffect > 0 and ability_id == "rom-och-cola": intent = -intent
-	var running := sprint and stamina > 1 and intent.length_squared() > 0.05
+	var running := sprint and stamina > 1 and slide_recovery <= 0 and intent.length_squared() > 0.05
 	stamina = clampf(stamina + (-22.0 if running else 16.0)*delta,0,100)
 	var pace: float = 4.4 + (speed_rating-3)*0.35
 	if running: pace *= 1.47
@@ -497,7 +547,7 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 		visual.scale.x = body_dimensions.x * (1.16 if boost > 0 else 1.0)
 	if blocking: pace *= 0.5
 	if action_remaining > 0: pace *= 0.55
-	if stunned > 0: pace = 0
+	if stunned > 0 or slide_recovery > 0: pace = 0
 	var target: Vector3 = intent * pace
 	if slide_time > 0 and stunned <= 0:
 		target = slide_direction * (7.5+5*slide_time/.52)

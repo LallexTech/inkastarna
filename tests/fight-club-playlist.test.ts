@@ -47,10 +47,9 @@ test("music starts on interaction and advances through all tracks in order", () 
   assert.equal(instances[0].paused, true);
   events.get("pointerdown")?.({ target: new Element() });
   assert.equal(instances[0].paused, false);
-  for (let i = 0; i < 4; i++) instances[i].onended?.();
+  for (let i = 0; i < 2; i++) instances[i].onended?.();
   assert.deepEqual(instances.map(a => a.src), [
     "/api/fight-club/anthem", "/api/fight-club/anthem?track=keepers",
-    "/api/fight-club/anthem?track=kalmar", "/api/fight-club/anthem?track=together",
     "/api/fight-club/anthem",
   ]);
   next.click();
@@ -64,7 +63,7 @@ test("mute preference persists and failed tracks stop retrying", () => {
   toggle.click();
   assert.equal(storage.get("fight-club-music"), "off");
   toggle.click();
-  for (let i = 0; i < 4; i++) instances[i].onerror?.();
-  assert.equal(instances.length, 4);
+  for (let i = 0; i < 2; i++) instances[i].onerror?.();
+  assert.equal(instances.length, 2);
   assert.equal(toggle.attributes.get("aria-pressed"), "false");
 });

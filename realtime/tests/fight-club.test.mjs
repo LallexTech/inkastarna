@@ -360,3 +360,19 @@ test("a slide transfers possession and snapshots expose the carrier",()=>{
   assert.equal(game.ball.carrier,a.slot);
   assert.equal(snapshot(game,a.slot).ball.carrier,a.slot);
 });
+
+test("slides recover for half a second and buffered presses work even with no stamina",()=>{
+  const {game,a}=combatPair();
+  Object.assign(game.ball,{x:9,z:6,carrier:-1});
+  a.stamina=0;
+  send(game,"a",{x:1,slide:true});stepMatch(game);
+  assert.ok(a.slideTime>0);
+  for(let i=0;i<20&&a.slideRecovery===0;i++)stepMatch(game);
+  assert.ok(a.slideRecovery>.4);
+  send(game,"a",{x:1,slide:true});stepMatch(game);
+  assert.equal(a.slideTime,0);
+  for(let i=0;i<6;i++)stepMatch(game);
+  assert.equal(a.slideTime,0);
+  for(let i=0;i<8&&a.slideTime===0;i++)stepMatch(game);
+  assert.ok(a.slideTime>0);
+});

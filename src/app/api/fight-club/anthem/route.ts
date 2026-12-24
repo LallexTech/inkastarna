@@ -2,7 +2,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
-const tracks = new Set(["keepers", "speed", "style", "team", "kalmar", "together"]);
+const tracks = new Set(["keepers"]);
 
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
