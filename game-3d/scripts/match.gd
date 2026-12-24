@@ -1,7 +1,7 @@
 extends Node3D
 
-const PLAYER_IDS: Array[String] = ["tony","joel","ahmet","alexander","teddy","chrille","jesper","hampus","henrik","roger"]
-const PLAYER_NAMES: Array[String] = ["Tony","Joel","Ahmet","Alexander","Teddy","Chrille","Jesper","Hampus","Henrik","Roger"]
+const PLAYER_IDS: Array[String] = ["tony","joel","ahmet","alexander","teddy","knug","jesper","hampus","martin","roger"]
+const PLAYER_NAMES: Array[String] = ["Tony","Joel","Ahmet","Alexander","Teddy","Knug","Jesper","Hampus","Martin","Roger"]
 const STARTING_POSITIONS: Array[Vector3] = [Vector3(-3,0,0),Vector3(-5,0,-4),Vector3(-7,0,3.8),Vector3(-9,0,-2),Vector3(-11.8,0,0)]
 @export var penalty_seconds: float = FutsalRules.PENALTY_SECONDS
 var rules := FutsalRules.new()
@@ -132,7 +132,8 @@ func _on_roster(result: int, code: int, _headers: PackedStringArray, body: Packe
 			if matched_entries.has(name_text): continue
 			var profile_hint: Variant = entry.get("gameProfile",{})
 			var hint: String = str(profile_hint.get("abilityId","")) if profile_hint is Dictionary else ""
-			var alias_match: bool = (p.model_id == "tony" and hint == "rom-och-cola") or (p.model_id == "ahmet" and hint == "kaggen")
+			var aliases := {"tony":"rom-och-cola","ahmet":"kaggen","knug":"taljes-harigaste","martin":"alltid-tvaa","jens":"stekare"}
+			var alias_match: bool = (aliases.has(p.model_id) and aliases[p.model_id] == hint) or (p.model_id == "alexander" and normalized.split(" ")[0] == "alex")
 			if normalized.split(" ")[0] != p.model_id and not alias_match: continue
 			var profile: Variant = entry.get("gameProfile",{})
 			if profile is Dictionary:
@@ -149,9 +150,12 @@ func _on_roster(result: int, code: int, _headers: PackedStringArray, body: Packe
 		var title: String = str(entry.get("name",""))
 		var profile: Variant = entry.get("gameProfile",{})
 		if matched_entries.has(title) or not profile is Dictionary: continue
-		if str(profile.get("abilityId","")) != "frigolit": continue
+		var ability: String = str(profile.get("abilityId",""))
+		var extra_models := {"storhetsvansinne":"henrik","allahbakar":"roger","muslimen":"hampus","lang-som-fan":"jesper"}
+		if ability not in ["frigolit","taljes-harigaste","alltid-tvaa","stekare"] and not extra_models.has(ability): continue
 		for p in players:
 			if p in matched_players: continue
+			if extra_models.has(ability): p.load_model(extra_models[ability])
 			p.apply_profile(profile)
 			p.display_name = title
 			p.label.text = title
@@ -397,7 +401,7 @@ func online_step(delta: float) -> void:
 	var pass_slot := touch_pass_slot if pass_ball else -1
 	touch_pass_slot = -1
 	online.submit({"x":move.x,"z":move.z,"guard":local_guard(),"sprint":hud.sprinting(),
-		"jump":hud.pressed("jump"),"slide":hud.pressed("slide"),"grab":hud.pressed("grab"),"grabHeld":hud.grab_held(),"targetSlot":locked_target.slot if locked_target!=null else -1,
+		"jump":hud.pressed("jump"),"grab":hud.pressed("grab"),"grabHeld":hud.grab_held(),"targetSlot":locked_target.slot if locked_target!=null else -1,
 		"headbutt":hud.pressed("headbutt"),"touchLeg":hud.pressed("touch_leg"),"passSlot":pass_slot,
 		"fightHeavy":hud.pressed("fight_heavy"),
 		"light":light or (duel and pass_ball),"heavy":heavy or (duel and shoot),
@@ -447,7 +451,7 @@ func online_step(delta: float) -> void:
 		if index<0 or index>=10: continue
 		var p := players[index]
 		var model := str(entry.get("model",PLAYER_IDS[index]))
-		if model in PLAYER_IDS or model == "frigolito":
+		if model in PLAYER_IDS or model in ["frigolito","chrille","henrik","jens"]:
 			var asset := ("frigolito-blue" if p.team == 0 else "frigolito-red") if model == "frigolito" else model
 			if p.render_model != asset: p.load_model(asset)
 		var target := Vector3(float(entry.get("x",0)),0,float(entry.get("z",0)))
@@ -460,6 +464,7 @@ func online_step(delta: float) -> void:
 		p.guard_energy = float(entry.get("guardEnergy",100))
 		p.guard_lock = float(entry.get("guardLock",0))
 		p.jump_height = float(entry.get("jumpHeight",0))
+		p.network_can_slide = bool(entry.get("canSlide",false))
 		p.slide_time = float(entry.get("slideTime",0))
 		p.slide_recovery = float(entry.get("slideRecovery",0))
 		p.grapple_target = int(entry.get("grappleTarget",-1))
@@ -682,6 +687,7 @@ func football_step(delta: float) -> void:
 	var human_shoot := hud.pressed("shoot")
 	var human_light := hud.pressed("light")
 	var human_heavy := hud.pressed("heavy")
+	var human_fight_heavy := hud.pressed("fight_heavy")
 	var human_leg := hud.pressed("touch_leg")
 	var human_headbutt := hud.pressed("headbutt")
 	var human_dodge := hud.pressed("dodge")
@@ -694,10 +700,11 @@ func football_step(delta: float) -> void:
 			p.drive(intent,hud.sprinting(),local_guard(),delta)
 			resolve_slide(p)
 			if valid_lock(locked_target) and p.slide_time<=0: p.face_target(locked_target,delta)
-			var wants_slide := hud.pressed("slide") or (hud.sprinting() and (human_heavy or human_leg or hud.pressed("fight_heavy")))
-			if wants_slide and not hud.has_ball: p.queue_slide(move)
-			if hud.has_ball: p.slide_request = 0
+			var wants_slide := p.can_slide(move) and (human_heavy or human_leg or human_fight_heavy)
+			if wants_slide and not hud.has_ball and p.slide_time <= 0: p.queue_slide(move)
+			if hud.has_ball or not p.can_slide(move): p.slide_request = 0
 			var sliding := p.consume_slide(delta)
+			sliding = sliding or p.slide_request > 0 or p.slide_time > 0
 			if hud.pressed("jump"): p.jump()
 			if hud.pressed("grab"): begin_grab(p,attack_target(p,false))
 			try_held_grab(p,false)
@@ -711,7 +718,7 @@ func football_step(delta: float) -> void:
 				if not kick_ball(p,false): perform_attack(p,true,false)
 			if human_headbutt: perform_attack(p,true,false,"headbutt")
 			if human_light and not human_pass: perform_attack(p,false,false)
-			if hud.pressed("fight_heavy") and not sliding: perform_attack(p,true,false)
+			if human_fight_heavy and not sliding: perform_attack(p,true,false)
 			if human_heavy and not sliding:
 				if not kick_ball(p,false,9.0):
 					perform_attack(p,true,false)
@@ -1122,6 +1129,7 @@ func update_hud() -> void:
 		hud.player_name=selected.display_name
 		hud.stamina=selected.stamina
 		hud.slide_recovery=selected.slide_recovery
+		hud.can_slide=(selected.slide_time > 0 or (selected.network_can_slide and player_movement().length() >= .65 if online != null else selected.can_slide(player_movement()))) and not hud.has_ball
 		hud.health=selected.health
 		hud.guard_energy=selected.guard_energy
 		hud.guard_lock=selected.guard_lock
@@ -1157,4 +1165,3 @@ func update_hud() -> void:
 				hud.message=parts[0]
 				hud.submessage=parts[1] if parts.size()>1 else "Five-a-side arcade futsal"
 	hud.queue_redraw()
-

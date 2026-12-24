@@ -8,7 +8,7 @@ test("sprint slide trips a rival once and respects a front guard", () => {
     joinMatch(game,{playerId:"a",name:"A"});
     joinMatch(game,{playerId:"b",name:"B"});
     const a=game.players[0], b=game.players[5];
-    Object.assign(a,{x:-.7,z:0,fx:1,fz:0});
+    Object.assign(a,{x:-.7,z:0,fx:1,fz:0,vx:4.4});
     Object.assign(b,{x:.7,z:0,fx:-1,fz:0});
     acceptInput(game,"b",{type:"input",x:0,z:0,guard:guarded});
     acceptInput(game,"a",{type:"input",x:1,z:0,sprint:true,heavy:true});
@@ -307,19 +307,23 @@ test("a high jump clears another player while ground contacts still apply",async
   a.jumpHeight=0;resolvePlayerContacts(game);
   assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>0);
 });
-test("slide can be repeated after recovery even when the movement stick is released",()=>{
+test("only a moving kick slides, and a second slide works after recovery",()=>{
   const game=createMatch();
   joinMatch(game,{playerId:"a",name:"A"});
   const a=game.players[0];
   Object.assign(a,{x:0,z:0,fx:1,fz:0});
   Object.assign(game.ball,{x:8,z:5,last:-1});
-  send(game,"a",{slide:true});stepMatch(game);
+  send(game,"a",{heavy:true});stepMatch(game);
+  assert.equal(a.slideTime,0,"stationary kick stays a kick");
+  for(let i=0;i<12;i++){send(game,"a",{x:1});stepMatch(game);}
+  send(game,"a",{x:1,heavy:true});stepMatch(game);
+  for(let i=0;i<6&&a.slideTime===0;i++){send(game,"a",{x:1});stepMatch(game);}
   assert.ok(a.slideTime>0);
-  for(let i=0;i<24;i++)stepMatch(game);
+  for(let i=0;i<40;i++){send(game,"a",{});stepMatch(game);}
   assert.equal(a.slideTime,0);
-  send(game,"a",{slide:true});
-  for(let i=0;i<8;i++)stepMatch(game);
-  assert.ok(a.slideTime>0,"a second slide starts after the shared cooldown");
+  for(let i=0;i<6;i++){send(game,"a",{x:1});stepMatch(game);}
+  send(game,"a",{x:1,touchLeg:true});stepMatch(game);
+  assert.ok(a.slideTime>0,"a second moving kick slides");
 });
 
 test("receiving and dribbling a ball never gives the player a jump",()=>{
@@ -355,24 +359,39 @@ test("a close kick steals possession, a front guard protects it, and a shot rele
 test("a slide transfers possession and snapshots expose the carrier",()=>{
   const {game,a,b}=combatPair();
   Object.assign(game.ball,{x:0,z:0,vx:0,vz:0,last:b.slot,carrier:b.slot,claimLock:0});
-  send(game,"a",{x:1,slide:true});stepMatch(game);
+  a.vx=4.4;send(game,"a",{x:1,heavy:true});stepMatch(game);
   stepMatch(game);
   assert.equal(game.ball.carrier,a.slot);
   assert.equal(snapshot(game,a.slot).ball.carrier,a.slot);
 });
 
-test("slides recover for half a second and buffered presses work even with no stamina",()=>{
+test("slides recover for half a second and require renewed running speed",()=>{
   const {game,a}=combatPair();
   Object.assign(game.ball,{x:9,z:6,carrier:-1});
-  a.stamina=0;
-  send(game,"a",{x:1,slide:true});stepMatch(game);
+  a.stamina=0;a.vx=4.4;
+  send(game,"a",{x:1,heavy:true});stepMatch(game);
   assert.ok(a.slideTime>0);
   for(let i=0;i<20&&a.slideRecovery===0;i++)stepMatch(game);
   assert.ok(a.slideRecovery>.4);
+  send(game,"a",{x:1,heavy:true});stepMatch(game);
+  assert.equal(a.slideTime,0);
+  for(let i=0;i<15;i++){send(game,"a",{x:1});stepMatch(game);}
+  send(game,"a",{x:1,heavy:true});stepMatch(game);
+  assert.ok(a.slideTime>0);
+});
+
+test("club abilities select their individual silhouettes",()=>{
+  for(const [abilityId,model] of [["taljes-harigaste","knug"],["alltid-tvaa","martin"],["stekare","jens"],["lang-som-fan","jesper"]]){
+    const game=createMatch();
+    const slot=joinMatch(game,{playerId:"a",name:"Player",gameProfile:{abilityId}});
+    assert.equal(game.players[slot].model,model);
+    assert.equal(snapshot(game,slot).players[slot].model,model);
+  }
+});
+
+test("legacy slide input alone cannot start a slide",()=>{
+  const {game,a}=combatPair();
+  a.vx=4.4;
   send(game,"a",{x:1,slide:true});stepMatch(game);
   assert.equal(a.slideTime,0);
-  for(let i=0;i<6;i++)stepMatch(game);
-  assert.equal(a.slideTime,0);
-  for(let i=0;i<8&&a.slideTime===0;i++)stepMatch(game);
-  assert.ok(a.slideTime>0);
 });

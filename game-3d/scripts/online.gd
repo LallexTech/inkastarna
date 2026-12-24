@@ -66,7 +66,7 @@ func _process(delta: float) -> void:
 
 func submit(input: Dictionary, delta: float) -> void:
 	if not connected: return
-	for key: String in ["light","heavy","fightHeavy","headbutt","touchLeg","dodge","jump","slide","grab","shoot","pass","special","switch"]:
+	for key: String in ["light","heavy","fightHeavy","headbutt","touchLeg","dodge","jump","grab","shoot","pass","special","switch"]:
 		pending[key] = bool(pending.get(key,false)) or bool(input.get(key,false))
 	for key: String in ["x","z","guard","sprint","grabHeld"]: pending[key] = input.get(key,0)
 	if bool(input.get("pass",false)): pending["passSlot"] = input.get("passSlot",-1)
