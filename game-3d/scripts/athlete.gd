@@ -1,22 +1,24 @@
 class_name FutsalAthlete
 extends CharacterBody3D
 
+const Caricature = preload("res://scripts/caricature.gd")
+
 const HERO_STYLES := {
-	"tony": ["parted", "#e4ad85", "#dfc58c"],
+	"tony": ["capbeard", "#e4ad85", "#4b3428"],
 	"joel": ["buzzed", "#87513b", "#241a17"],
-	"ahmet": ["bearded", "#bd855f", "#30211e"],
-	"alexander": ["bearded", "#dbab86", "#513b29"],
+	"ahmet": ["shortpart", "#bd855f", "#251c19"],
+	"alexander": ["capbeard", "#dbab86", "#513b29"],
 	"teddy": ["slickback", "#e2b693", "#e4b85e"],
-	"chrille": ["bearded", "#e6b994", "#8d5838"],
-	"jesper": ["long", "#ddb18d", "#99723d"],
-	"hampus": ["buzzed", "#d6a17b", "#43342e"],
+	"chrille": ["shaved", "#e6b994", "#684533"],
+	"jesper": ["shaved", "#ddb18d", "#4f3729"],
+	"hampus": ["shaved", "#d6a17b", "#43342e"],
 	"henrik": ["slickback", "#e6b28c", "#7e5031"],
-	"roger": ["bearded", "#d5a180", "#553b32"],
-	"knug": ["bearded", "#d6a17b", "#60432e"],
+	"roger": ["longbeard", "#d5a180", "#493128"],
+	"knug": ["capbeard", "#d6a17b", "#60432e"],
 	"martin": ["parted", "#e6b28c", "#684533"],
-	"jens": ["slickback", "#e4ad85", "#49352a"],
-	"frigolito-blue": ["bearded", "#e2b491", "#8d5033"],
-	"frigolito-red": ["bearded", "#e2b491", "#8d5033"],
+	"jens": ["shortpart", "#e4ad85", "#49352a"],
+	"frigolito-blue": ["capbeard", "#dbab86", "#513b29"],
+	"frigolito-red": ["capbeard", "#dbab86", "#513b29"],
 }
 const HERO_DIMENSIONS := {
 	"tony": Vector2(1.12,.91),
@@ -211,13 +213,13 @@ func load_model(id: String) -> void:
 		var head := skeleton.find_bone("Head")
 		if head >= 0:
 			skeleton.set_bone_pose_scale(head,face_scale(id))
-			add_santa_hat(skeleton,head)
 			add_character_details(skeleton,head,id,style)
 	var colors := {
 		"Skin": Color(style[1]),
 		"FaceSkin": Color(style[1]),
 		"Blush": Color(style[1]).lerp(Color("#b44c41"),0.38),
-		"Hair": Color(style[2]),
+		"Hair": Color(style[2]).lerp(Color(style[1]),.25 if id in ["tony","alexander","frigolito-blue","frigolito-red"] else 0),
+		"Brow": Color(style[2]).darkened(.22),
 		"HairLight": Color(style[2]).lerp(Color("#f4cd91"),0.19),
 		"Kit": Color("#182e54") if team == 0 else Color("#642b36"),
 		"KitPanel": Color("#306fbc") if team == 0 else Color("#c74d40"),
@@ -232,6 +234,8 @@ func load_model(id: String) -> void:
 	var overrides: Dictionary = material_cache.get(cache_key,{})
 	for part: Node in visual.find_children("*", "MeshInstance3D", true, false):
 		var mesh_part := part as MeshInstance3D
+		if mesh_part.mesh is ArrayMesh:
+			mesh_part.mesh = Caricature.shaped_mesh(mesh_part.mesh,id)
 		for surface in range(mesh_part.mesh.get_surface_count()):
 			var material := mesh_part.get_active_material(surface) as StandardMaterial3D
 			if material == null:
@@ -252,47 +256,6 @@ func load_model(id: String) -> void:
 			if animation.has_animation(clip):
 				animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	play_clip("idle")
-func add_santa_hat(skeleton: Skeleton3D, head: int) -> void:
-	var attachment := BoneAttachment3D.new()
-	attachment.name = "SantaHatAttachment"
-	attachment.bone_name = skeleton.get_bone_name(head)
-	skeleton.add_child(attachment)
-	var hat := Node3D.new()
-	# Place the hat in model space at rest, then let the head bone animate it.
-	var rest := skeleton.get_bone_global_rest(head)
-	hat.transform = rest.affine_inverse() * skeleton.global_transform.affine_inverse() * visual.global_transform * Transform3D(Basis.IDENTITY,Vector3(0,2.14,-.015))
-	attachment.add_child(hat)
-	var red := FutsalArena.material(Color("#c91f32"))
-	var white := FutsalArena.material(Color("#fff0d6"))
-	var brim := MeshInstance3D.new()
-	var brim_mesh := CylinderMesh.new()
-	brim_mesh.top_radius = .245
-	brim_mesh.bottom_radius = .255
-	brim_mesh.height = .105
-	brim_mesh.radial_segments = 24
-	brim_mesh.material = white
-	brim.mesh = brim_mesh
-	hat.add_child(brim)
-	var cone := MeshInstance3D.new()
-	var cone_mesh := CylinderMesh.new()
-	cone_mesh.top_radius = .025
-	cone_mesh.bottom_radius = .23
-	cone_mesh.height = .36
-	cone_mesh.radial_segments = 24
-	cone_mesh.material = red
-	cone.mesh = cone_mesh
-	cone.position = Vector3(.045,.19,0)
-	cone.rotation.z = -.25
-	hat.add_child(cone)
-	var pom := MeshInstance3D.new()
-	var pom_mesh := SphereMesh.new()
-	pom_mesh.radius = .075
-	pom_mesh.height = .15
-	pom_mesh.material = white
-	pom.mesh = pom_mesh
-	pom.position = Vector3(.095,.37,0)
-	hat.add_child(pom)
-
 func face_scale(id: String) -> Vector3:
 	# Keep heads proportional when the body silhouette is stretched.
 	var face: Vector3 = FACE_DIMENSIONS.get(id,Vector3.ONE)
@@ -321,6 +284,18 @@ func detail_oval(parent: Node3D, point: Vector3, dimensions: Vector3, color: Col
 	parent.add_child(part)
 
 func add_character_details(skeleton: Skeleton3D, head: int, id: String, style: Array) -> void:
+	# Headwear and facial details follow the head bone.
+	if id in ["hampus","jesper","alexander","tony","frigolito-blue","frigolito-red"]:
+		var cap := attached_detail(skeleton,head,Vector3.ZERO)
+		cap.name = "PlayerCap"
+		var cap_color := Color("#25364a") if id in ["jesper","hampus"] else Color("#34313b")
+		detail_oval(cap,Vector3(0,1.98,-.015),Vector3(.239,.142,.222),cap_color)
+		detail_oval(cap,Vector3(0,1.953,.205),Vector3(.207,.022,.172),cap_color.darkened(.18))
+		detail_oval(cap,Vector3(0,2.117,-.015),Vector3(.029,.018,.029),cap_color.lightened(.14))
+	if id == "hampus":
+		var moustache := attached_detail(skeleton,head,Vector3(0,1.685,.205))
+		for side in [-1,1]:
+			detail_oval(moustache,Vector3(side*.047,0,0),Vector3(.058,.025,.029),Color(style[2]))
 	# Belly and facial details follow the same bones as the body.
 	if id in ["ahmet","knug"]:
 		var spine := skeleton.find_bone("spine_01")
@@ -328,14 +303,6 @@ func add_character_details(skeleton: Skeleton3D, head: int, id: String, style: A
 			var belly := attached_detail(skeleton,spine,Vector3(0,1.19,.10))
 			var kit := Color("#182e54") if team == 0 else Color("#642b36")
 			detail_oval(belly,Vector3.ZERO,Vector3(.28,.24,.21),kit)
-	if id == "roger":
-		var beard := attached_detail(skeleton,head,Vector3(0,1.52,.13))
-		detail_oval(beard,Vector3.ZERO,Vector3(.15,.17,.095),Color(style[2]))
-		for side in [-1,1]:
-			detail_oval(beard,Vector3(side*.07,-.10,.01),Vector3(.065,.13,.06),Color(style[2]))
-	if id in ["tony","alexander","knug","frigolito-blue","frigolito-red"]:
-		var beard := attached_detail(skeleton,head,Vector3(0,1.595,.13))
-		detail_oval(beard,Vector3.ZERO,Vector3(.13,.085,.075),Color(style[2]))
 	if id == "teddy":
 		for side in [-1,1]:
 			var arm := skeleton.find_bone("upperarm_l" if side > 0 else "upperarm_r")
