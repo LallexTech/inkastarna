@@ -221,7 +221,7 @@ func _draw() -> void:
 	bar(Vector2(30,49),179,health,RED)
 	bar(Vector2(30,64),179,stamina,GOLD)
 	bar(Vector2(30,79),179,guard_energy,BLUE if guard_lock<=0 else RED)
-	text_at("HP · STAMINA · BLOCK" if guard_lock<=0 else "BLOCK EXHAUSTED",Vector2(30,108),180,12,Color("#a8b7c9"),HORIZONTAL_ALIGNMENT_LEFT)
+	text_at("BOLLÄGARE" if has_ball else ("HP · STAMINA · BLOCK" if guard_lock<=0 else "BLOCK EXHAUSTED"),Vector2(30,108),180,12,Color("#a8b7c9"),HORIZONTAL_ALIGNMENT_LEFT)
 	if not target_name.is_empty():
 		panel(Rect2(size.x-223,18,205,77),Color(0.055,0.10,0.16,0.94))
 		text_at(target_name.to_upper(),Vector2(size.x-211,45),180,18,GOLD)

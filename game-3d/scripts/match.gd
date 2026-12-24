@@ -495,6 +495,7 @@ func online_step(delta: float) -> void:
 			else: p.play_clip(clip)
 	var ball_data: Dictionary = state.get("ball",{})
 	ball.last_touch = int(ball_data.get("last",-1))
+	ball.carrier_slot = int(ball_data.get("carrier",-1))
 	var ball_target := Vector3(float(ball_data.get("x",0)),.22,float(ball_data.get("z",0)))
 	ball.global_position = ball_target if snap else ball.global_position.lerp(ball_target,minf(1,delta*20))
 	ball.visible = next_phase != 2 and next_phase != 3
@@ -651,6 +652,11 @@ func publish_smoke() -> void:
 	JavaScriptBridge.eval("window.__inkastarnaSmoke = "+JSON.stringify(state))
 
 func football_step(delta: float) -> void:
+	ball.claim_lock = maxf(0,ball.claim_lock-delta)
+	if ball.carrier_slot >= 0:
+		var carrier := players[ball.carrier_slot]
+		if carrier.penalty > 0 or carrier.down_time > 0 or ball_distance(carrier)>1.85 or ball.global_position.y>.9:
+			ball.release()
 	football_contact_timer = maxf(0,football_contact_timer-delta)
 	for p in players:
 		if p.penalty > 0:
@@ -726,16 +732,19 @@ func football_step(delta: float) -> void:
 					kick_ball(p,false,15.0 if p.keeper else 18.0)
 				elif p.team==1 and p==chaser_away and ball.linear_velocity.length()<2.0:
 					kick_ball(p,true)
-		if p == selected or p == chaser_home or p == chaser_away:
+		if p == selected or p == chaser_home or p == chaser_away or p.slot == ball.carrier_slot:
 			dribble(p,intent,delta)
 
 func resolve_slide(p: FutsalAthlete) -> void:
 	if p.slide_time <= 0 or p.stunned > 0: return
 	var offset_ball := flat(ball.global_position-p.global_position)
 	if not p.slide_ball_hit and possession_lock <= 0 and offset_ball.length()<1.45 and offset_ball.dot(p.slide_direction)>-.15 and ball.global_position.y<1.1:
-		p.slide_ball_hit = true
-		ball.strike(p.slide_direction,13.0,.12,p.slot)
-		possession_lock = .25
+		if ball.carrier_slot < 0:
+			p.slide_ball_hit = true
+			ball.strike(p.slide_direction,13.0,.12,p.slot)
+			possession_lock = .25
+		elif steal_ball(p,players[ball.carrier_slot]):
+			p.slide_ball_hit = true
 	if p.slide_hit: return
 	for target in players:
 		if target.team==p.team or target.penalty>0 or target.down_time>0 or target.dodge_window>0 or target.jump_height>.5 or target.grapple_by>=0 or target.grapple_target>=0: continue
@@ -751,6 +760,7 @@ func resolve_slide(p: FutsalAthlete) -> void:
 				target.guard_lock = 2.4
 				target.blocking = false
 		target.receive_hit(19+p.tackle_rating,p.slide_direction*7,true,blocked)
+		if not blocked: steal_ball(p,target)
 		if not blocked and target.down_time<=0:
 			target.knock_down()
 			target.down_duration = 1.15
@@ -762,34 +772,50 @@ func resolve_slide(p: FutsalAthlete) -> void:
 		return
 
 func dribble(p: FutsalAthlete, direction: Vector3, delta: float) -> void:
-	if possession_lock > 0 or p.cooldown > 0 or p.stunned > 0 or direction.length_squared()<0.04 or ball.global_position.y > 0.7:
+	if possession_lock > 0 or p.cooldown > 0 or p.stunned > 0 or ball.global_position.y > 0.7:
 		return
+	if ball.carrier_slot >= 0 and ball.carrier_slot != p.slot: return
+	if ball.carrier_slot < 0 and (ball.claim_lock > 0 or flat(ball.linear_velocity).length()>18): return
 	var diff := flat(ball.global_position-p.global_position)
-	if diff.length() > 1.12 or diff.dot(p.facing)<-0.2: return
+	if diff.length() > (1.65 if ball.carrier_slot == p.slot else 1.12): return
+	if ball.carrier_slot < 0 and diff.dot(p.facing)<-0.2: return
 	var target := p.global_position+p.facing*0.78
-	var desired := flat(target-ball.global_position)*7+p.facing*3.2
+	var desired := flat(target-ball.global_position)*7+p.facing*(3.2 if direction.length_squared()>=.04 else 0.0)
 	var velocity := ball.linear_velocity
 	var horizontal := flat(velocity).move_toward(desired.limit_length(7.5),delta*45)
 	# Settle low incoming balls instead of carrying their bounce into the dribble.
 	var vertical := 0.0 if ball.global_position.y < .48 else velocity.y
 	ball.linear_velocity = Vector3(horizontal.x,vertical,horizontal.z)
-	ball.last_touch = p.slot
+	ball.claim(p.slot)
 
-func controls_ball(p: FutsalAthlete, was_controlled: bool = false) -> bool:
+func steal_ball(p: FutsalAthlete, target: FutsalAthlete) -> bool:
+	if target == null or target.team == p.team or ball.carrier_slot != target.slot or ball.claim_lock > 0: return false
+	if ball_distance(p)>2.1: return false
+	if target.blocking and target.facing.dot(flat(p.global_position-target.global_position).normalized())>.1: return false
+	var at := p.global_position+p.facing*.78
+	ball.reset(Vector3(at.x,.23,at.z))
+	ball.claim(p.slot)
+	ball.claim_lock = .35
+	ball.linear_velocity = p.facing*3.2
+	return true
+
+func controls_ball(p: FutsalAthlete, _was_controlled: bool = false) -> bool:
 	if p == null or not p.visible or p.penalty > 0 or rules.phase != FutsalRules.Phase.FOOTBALL: return false
-	if ball.global_position.y > .85: return false
-	var distance := ball_distance(p)
-	if distance > (1.65 if was_controlled and ball.last_touch == p.slot else 1.30): return false
-	if ball.last_touch == p.slot: return true
-	for other in players:
-		if other != p and other.visible and other.penalty <= 0 and ball_distance(other)+.12 < distance:
-			return false
-	return distance <= 1.05
+	return ball.carrier_slot == p.slot
 
 func ball_distance(p: FutsalAthlete) -> float:
 	return flat(ball.global_position-p.global_position).length()
 
 func kick_ball(p: FutsalAthlete, passing: bool, power: float = 18.0, pass_slot: int = -1) -> bool:
+	if ball.carrier_slot >= 0 and ball.carrier_slot != p.slot:
+		var offset := flat(ball.global_position-p.global_position)
+		if offset.length() <= 1.42 and offset.dot(p.facing) > -.1 and p.jump_height <= 1.3 and ball.global_position.y <= 1.3 and p.cooldown <= 0 and p.stunned <= 0:
+			if steal_ball(p,players[ball.carrier_slot]):
+				p.cooldown = .35
+				p.action("kick",.4)
+				audio.play_sound("kick")
+				return true
+		return false
 	if p.jump_height>1.3 or ball_distance(p)>1.42 or ball.global_position.y>1.3 or p.cooldown>0 or possession_lock>0 or p.stunned>0: return false
 	var attack_x: float = 1 if p.team==0 else -1
 	var target := Vector3(attack_x*13.9,0,clampf(p.global_position.z*0.12,-0.9,0.9))
@@ -844,7 +870,9 @@ func closest_rival(p: FutsalAthlete, outfield_only: bool = false) -> FutsalAthle
 
 func perform_attack(p: FutsalAthlete, heavy: bool, duel: bool, style: String = "") -> void:
 	var target: FutsalAthlete = attack_target(p,duel)
+	var defended := target != null and target.blocking and target.facing.dot(flat(p.global_position-target.global_position).normalized())>.1
 	if FutsalCombat.attack(p,target,heavy,duel,style):
+		if not duel and not defended: steal_ball(p,target)
 		audio.play_sound("hit")
 		camera_shake = 0.28 if heavy else 0.12
 		impact_effect(target.global_position+Vector3.UP*1.25,heavy)
@@ -963,8 +991,8 @@ func end_duel(loser: FutsalAthlete) -> void:
 func resume_football() -> void:
 	locked_target = null
 	ball.visible=true
-	ball.collision_layer=1
-	ball.collision_mask=3
+	ball.collision_layer=4
+	ball.collision_mask=1
 	ball.reset(Vector3(0,0.35,0))
 	possession_lock=0.30
 	for p in players:
@@ -1058,6 +1086,8 @@ func impact_effect(at: Vector3, heavy: bool) -> void:
 	tween.tween_callback(effect.queue_free)
 
 func update_hud() -> void:
+	for p in players:
+		p.possession_ring.visible = rules.phase == FutsalRules.Phase.FOOTBALL and p.visible and p.slot == ball.carrier_slot
 	hud.grab_warning = 0
 	hud.touch_guide.clear()
 	if selected!=null and selected.visible and camera_mode==CameraMode.FOLLOW:
