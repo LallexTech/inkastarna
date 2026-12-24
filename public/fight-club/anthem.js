@@ -5,6 +5,7 @@
     { title: "Inkastarna – Lås igen målet", url: "/api/fight-club/anthem?track=keepers" },
     { title: "Inkastarna – Höger träfot", url: "/api/fight-club/anthem?track=speed" },
     { title: "Inkastarna – Rött och vitt", url: "/api/fight-club/anthem?track=style" },
+    { title: "Inkastarna – Kalmar till hallen", url: "/api/fight-club/anthem?track=team" },
   ];
   let enabled = true, index = 0, audio, activated = false;
   try { enabled = localStorage.getItem("fight-club-music") !== "off"; } catch {}

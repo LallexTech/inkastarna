@@ -5,7 +5,7 @@ import { Pool } from "pg";
 const file = process.argv[2];
 if (!file || !process.env.DATABASE_URL) throw new Error("Provide an audio file and DATABASE_URL.");
 const track = process.argv[3];
-if (track && !["keepers", "speed", "style"].includes(track)) throw new Error("Unknown track.");
+if (track && !["keepers", "speed", "style", "team"].includes(track)) throw new Error("Unknown track.");
 const id = track ? `fight-club-anthem-${track}` : "fight-club-anthem";
 const audio = await readFile(file);
 if (audio.length < 1024 || audio.length > 10 * 1024 * 1024) throw new Error("Unexpected audio size.");
