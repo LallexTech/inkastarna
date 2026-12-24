@@ -32,7 +32,7 @@ static func attack(attacker: FutsalAthlete, target: FutsalAthlete, heavy: bool, 
 		return false
 	var damage: float = (30.0 if air_kick else (23.0 if heavy else 12.0)) + attacker.tackle_rating + attacker.combo*1.5
 	if attacker.boost > 0 and attacker.ability_id == "kaggen": damage *= 1.2
-	var strength: float = (7.5 if heavy else 4.2) + attacker.size_rating*0.4
+	var strength: float = (11.0 if air_kick else (7.5 if heavy else 4.2)) + attacker.size_rating*0.4
 	if target.ability_id == "frigolit": strength *= 1.2
 	var blocked := false
 	if target.blocking and target.facing.dot(-offset.normalized()) > .1:
@@ -54,4 +54,11 @@ static func attack(attacker: FutsalAthlete, target: FutsalAthlete, heavy: bool, 
 			target.blocking = false
 			target.stunned = maxf(target.stunned,.65)
 	target.receive_hit(damage,offset.normalized()*strength,heavy,blocked)
+	if air_kick and not blocked and target.down_time<=0:
+		target.knock_down()
+		target.down_duration = 1.4
+		target.down_time = 1.4
+		target.stunned = 1.4
+		target.jump_height = .12
+		target.jump_velocity = 4.5
 	return true

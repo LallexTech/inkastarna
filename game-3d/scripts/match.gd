@@ -394,7 +394,7 @@ func online_step(delta: float) -> void:
 	var pass_slot := touch_pass_slot if pass_ball else -1
 	touch_pass_slot = -1
 	online.submit({"x":move.x,"z":move.z,"guard":local_guard(),"sprint":hud.sprinting(),
-		"jump":hud.pressed("jump"),"grab":hud.pressed("grab"),"grabHeld":hud.grab_held(),"targetSlot":locked_target.slot if locked_target!=null else -1,
+		"jump":hud.pressed("jump"),"slide":hud.pressed("slide"),"grab":hud.pressed("grab"),"grabHeld":hud.grab_held(),"targetSlot":locked_target.slot if locked_target!=null else -1,
 		"headbutt":hud.pressed("headbutt"),"touchLeg":hud.pressed("touch_leg"),"passSlot":pass_slot,
 		"fightHeavy":hud.pressed("fight_heavy"),
 		"light":light or (duel and pass_ball),"heavy":heavy or (duel and shoot),
@@ -457,6 +457,7 @@ func online_step(delta: float) -> void:
 		p.guard_energy = float(entry.get("guardEnergy",100))
 		p.guard_lock = float(entry.get("guardLock",0))
 		p.jump_height = float(entry.get("jumpHeight",0))
+		p.slide_time = float(entry.get("slideTime",0))
 		p.grapple_target = int(entry.get("grappleTarget",-1))
 		p.grapple_by = int(entry.get("grappleBy",-1))
 		p.grapple_variant = str(entry.get("grappleVariant","slam"))
@@ -679,7 +680,10 @@ func football_step(delta: float) -> void:
 		if p == selected:
 			intent = move
 			p.drive(intent,hud.sprinting(),local_guard(),delta)
-			if valid_lock(locked_target): p.face_target(locked_target,delta)
+			resolve_slide(p)
+			if valid_lock(locked_target) and p.slide_time<=0: p.face_target(locked_target,delta)
+			var wants_slide := hud.pressed("slide") or (hud.sprinting() and (human_heavy or human_leg or hud.pressed("fight_heavy")))
+			var sliding := wants_slide and move.length_squared() > .04 and p.start_slide(move)
 			if hud.pressed("jump"): p.jump()
 			if hud.pressed("grab"): begin_grab(p,attack_target(p,false))
 			try_held_grab(p,false)
@@ -689,14 +693,16 @@ func football_step(delta: float) -> void:
 			if human_pass:
 				kick_ball(p,true,18.0,touch_pass_slot)
 				touch_pass_slot = -1
-			if human_leg:
+			if human_leg and not sliding:
 				if not kick_ball(p,false): perform_attack(p,true,false)
 			if human_headbutt: perform_attack(p,true,false,"headbutt")
 			if human_light and not human_pass: perform_attack(p,false,false)
-			if hud.pressed("fight_heavy"): perform_attack(p,true,false)
-			if human_heavy:
+			if hud.pressed("fight_heavy") and not sliding: perform_attack(p,true,false)
+			if human_heavy and not sliding:
 				if not kick_ball(p,false,9.0):
 					perform_attack(p,true,false)
+			if human_shoot and p.jump_height > .22 and ball_distance(p)>1.42:
+				perform_attack(p,true,false)
 			if human_dodge: p.dodge(intent)
 		else:
 			intent = FutsalAI.football_intent(p,ball.global_position,chaser_home if p.team==0 else chaser_away)
@@ -715,6 +721,38 @@ func football_step(delta: float) -> void:
 					kick_ball(p,true)
 		if p == selected or p == chaser_home or p == chaser_away:
 			dribble(p,intent,delta)
+
+func resolve_slide(p: FutsalAthlete) -> void:
+	if p.slide_time <= 0 or p.stunned > 0: return
+	var offset_ball := flat(ball.global_position-p.global_position)
+	if not p.slide_ball_hit and possession_lock <= 0 and offset_ball.length()<1.45 and offset_ball.dot(p.slide_direction)>-.15 and ball.global_position.y<1.1:
+		p.slide_ball_hit = true
+		ball.strike(p.slide_direction,13.0,.12,p.slot)
+		possession_lock = .25
+	if p.slide_hit: return
+	for target in players:
+		if target.team==p.team or target.penalty>0 or target.down_time>0 or target.dodge_window>0 or target.jump_height>.5 or target.grapple_by>=0 or target.grapple_target>=0: continue
+		var offset := flat(target.global_position-p.global_position)
+		if offset.length()>1.75 or offset.dot(p.slide_direction)<-.1 or absf(offset.cross(p.slide_direction).y)>1.0: continue
+		p.slide_hit = true
+		var blocked := false
+		if target.blocking and target.facing.dot(-p.slide_direction)>.1:
+			target.guard_delay = .85
+			blocked = target.guard_energy >= 22
+			target.guard_energy = maxf(0,target.guard_energy-22)
+			if not blocked or target.guard_energy<=0:
+				target.guard_lock = 2.4
+				target.blocking = false
+		target.receive_hit(19+p.tackle_rating,p.slide_direction*7,true,blocked)
+		if not blocked and target.down_time<=0:
+			target.knock_down()
+			target.down_duration = 1.15
+			target.down_time = 1.15
+			target.stunned = 1.15
+			target.jump_height = .12
+			target.jump_velocity = 3.2
+		audio.play_sound("hit")
+		return
 
 func dribble(p: FutsalAthlete, direction: Vector3, delta: float) -> void:
 	if possession_lock > 0 or p.cooldown > 0 or p.stunned > 0 or direction.length_squared()<0.04 or ball.global_position.y > 0.7:

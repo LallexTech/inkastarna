@@ -5,6 +5,10 @@ const RADIUS: float = 0.19
 var last_touch: int = -1
 
 func _ready() -> void:
+	# Ball contact is handled by kicks and dribbling. Keep it out of the
+	# character movement mask so running over it cannot lift a character.
+	collision_layer = 4
+	collision_mask = 1
 	mass = 0.42
 	continuous_cd = true
 	linear_damp = 0.24
