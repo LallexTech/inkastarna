@@ -335,3 +335,28 @@ test("receiving and dribbling a ball never gives the player a jump",()=>{
   }
   assert.equal(game.ball.last,a.slot);
 });
+
+test("a close kick steals possession, a front guard protects it, and a shot releases it",()=>{
+  for(const guarded of [false,true]){
+    const {game,a,b}=combatPair();
+    Object.assign(game.ball,{x:0,z:0,vx:0,vz:0,last:b.slot,carrier:b.slot,claimLock:0});
+    b.guard=guarded;b.guardTime=1;
+    send(game,"b",{guard:guarded});
+    send(game,"a",{heavy:true});stepMatch(game);
+    assert.equal(game.ball.carrier,guarded?b.slot:a.slot);
+    if(!guarded){
+      assert.ok(game.ball.claimLock>0);
+      a.cooldown=0;send(game,"a",{shoot:true});stepMatch(game);
+      assert.equal(game.ball.carrier,-1);
+    }
+  }
+});
+
+test("a slide transfers possession and snapshots expose the carrier",()=>{
+  const {game,a,b}=combatPair();
+  Object.assign(game.ball,{x:0,z:0,vx:0,vz:0,last:b.slot,carrier:b.slot,claimLock:0});
+  send(game,"a",{x:1,slide:true});stepMatch(game);
+  stepMatch(game);
+  assert.equal(game.ball.carrier,a.slot);
+  assert.equal(snapshot(game,a.slot).ball.carrier,a.slot);
+});

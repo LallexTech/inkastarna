@@ -3,6 +3,8 @@ extends RigidBody3D
 
 const RADIUS: float = 0.19
 var last_touch: int = -1
+var carrier_slot: int = -1
+var claim_lock: float = 0.0
 
 func _ready() -> void:
 	# Ball contact is handled by kicks and dribbling. Keep it out of the
@@ -51,10 +53,21 @@ func reset(at: Vector3) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	last_touch = -1
+	carrier_slot = -1
+	claim_lock = 0
 	freeze = false
 	sleeping = false
 
+func claim(player_index: int) -> void:
+	carrier_slot = player_index
+	last_touch = player_index
+
+func release() -> void:
+	carrier_slot = -1
+
 func strike(direction: Vector3, power: float, lift: float, player_index: int) -> void:
+	release()
+	claim_lock = .22
 	last_touch = player_index
 	sleeping = false
 	linear_velocity = direction.normalized() * power + Vector3.UP * lift

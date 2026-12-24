@@ -102,6 +102,7 @@ var visual: Node3D
 var animation: AnimationPlayer
 var current_animation: String = ""
 var selected_ring: MeshInstance3D
+var possession_ring: MeshInstance3D
 var label: Label3D
 var model_id: String = ""
 var render_model: String = ""
@@ -148,6 +149,18 @@ func _ready() -> void:
 	selected_ring.position.y = 0.04
 	add_child(selected_ring)
 	selected_ring.visible = false
+	# A separate outer ring identifies the ball carrier for every player.
+	possession_ring = MeshInstance3D.new()
+	var possession_torus := TorusMesh.new()
+	possession_torus.inner_radius = .59
+	possession_torus.outer_radius = .66
+	possession_torus.rings = 24
+	possession_torus.ring_segments = 8
+	possession_ring.mesh = possession_torus
+	possession_ring.material_override = FutsalArena.material(Color("#4dffd0"))
+	possession_ring.position.y = .055
+	possession_ring.visible = false
+	add_child(possession_ring)
 	label = Label3D.new()
 	label.text = display_name
 	label.font_size = 28
