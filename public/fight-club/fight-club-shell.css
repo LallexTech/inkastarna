@@ -1,0 +1,16 @@
+/* Leave a clear strip for Netlify's bottom-right badge on every viewport. */
+html, body { width: 100%; height: 100%; overflow: hidden; background: #101c2c; }
+#canvas {
+  width: 100vw !important;
+  height: calc(100vh - 48px) !important;
+  height: calc(100dvh - 48px) !important;
+}
+.fight-music-controls {
+  position: fixed; bottom: 5px; left: max(12px, env(safe-area-inset-left));
+  z-index: 20; display: flex; gap: 6px; align-items: center;
+}
+.fight-music-controls button {
+  width: 36px; height: 36px; border: 1px solid #ffd477; border-radius: 50%;
+  background: #122337; color: #ffd477; font: 20px system-ui; cursor: pointer;
+}
+.fight-music-controls button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
