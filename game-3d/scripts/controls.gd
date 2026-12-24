@@ -10,6 +10,7 @@ const ACTIONS: Dictionary = {
 	"jump":[KEY_H],"target":[KEY_T],"grab":[KEY_U],
 	"fight_heavy":[],
 	"touch_leg":[],"headbutt":[KEY_N],"guard_tap":[],
+	"slide":[],
 	"restart":[KEY_R],"quality":[KEY_G],"camera":[KEY_V],"watch":[KEY_C],"leave":[KEY_ESCAPE]
 }
 const PAD: Dictionary = {

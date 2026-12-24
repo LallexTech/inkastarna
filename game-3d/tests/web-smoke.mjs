@@ -115,11 +115,18 @@ try {
    try {await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastIntent==='rival'&&window.__inkastarnaSmoke?.target>=0,{},{timeout:1500});break;}
    catch(error){if(attempt===4)throw error;}
  }
- const point=await screenPoint();
- await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
- await mobile.waitForTimeout(800);
- await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
- await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastGesture==='hold'&&window.__inkastarnaSmoke?.lastIntent==='rival',{},{timeout:15000});
+ // Rivals move while the touch is held. Reacquire their screen position if
+ // another character passed under the finger before touchStart arrived.
+ let heldRival=false;
+ for(let attempt=0;attempt<5&&!heldRival;attempt++){
+   const point=await screenPoint();
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
+   try {
+     await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.lastGesture==='hold'&&window.__inkastarnaSmoke?.lastIntent==='rival',{},{timeout:2500});
+     heldRival=true;
+   } catch(error){if(attempt===4)throw error;}
+   finally {await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
+ }
  await mobile.waitForFunction(()=>window.__inkastarnaSmoke?.clock<176,{},{timeout:30000});
  if(!await mobile.evaluate(()=>window.__inkastarnaSmoke.buttons.some(b=>b.id==='switch'))){
    await mobile.reload();

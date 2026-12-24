@@ -88,6 +88,7 @@ func button_specs() -> Array[Dictionary]:
 	]
 	if not duel:
 		specs.append({"id":"switch","label":"BYT","at":Vector2(right-192,bottom),"r":32.0})
+		specs.append({"id":"slide","label":"GLID","at":Vector2(right-192,bottom-90),"r":32.0})
 	if menu_open:
 		for i: int in range(5):
 			var id: String = ["dodge","special","camera","quality","target"][i]
@@ -273,7 +274,7 @@ func _draw() -> void:
 		text_at("Ben: spark/skott · huvud: slag · håll dig själv: grepp",Vector2(cx-275,size.y-15),550,16,LIGHT)
 	else:
 		panel(Rect2(cx-410,size.y-52,820,34),Color(0.055,0.10,0.16,0.90))
-		var help: String = "WASD Move · J/K Fight · L Block · H Jump · U Grab · T Lock · E Dodge" if duel else "WASD Move · SPACE Shoot · F Pass · J/K Fight · L Block · H Jump · U Grab · T Lock · TAB Switch"
+		var help: String = "WASD Rör · J/K Slå/sparka · L Block · H Hopp · U Grepp · T Sikta" if duel else "WASD Rör · Space Skott · F Pass · Shift+K Glid · H+K Flykick · U Grepp · Tab Byt"
 		text_at(help,Vector2(cx-405,size.y-29),810,15)
 		text_at(camera_name+" · R Restart · G Quality",Vector2(15,size.y-15),240,12,Color("#9eb2c7"),HORIZONTAL_ALIGNMENT_LEFT)
 	if grab_warning>0:

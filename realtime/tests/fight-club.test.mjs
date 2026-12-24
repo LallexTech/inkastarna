@@ -2,6 +2,26 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createMatch, hydrateMatch, joinMatch, leaveMatch, acceptInput, stepMatch, snapshot } from "../src/fight-club-simulation.js";
 
+test("sprint slide trips a rival once and respects a front guard", () => {
+  for (const guarded of [false,true]) {
+    const game=createMatch();
+    joinMatch(game,{playerId:"a",name:"A"});
+    joinMatch(game,{playerId:"b",name:"B"});
+    const a=game.players[0], b=game.players[5];
+    Object.assign(a,{x:-.7,z:0,fx:1,fz:0});
+    Object.assign(b,{x:.7,z:0,fx:-1,fz:0});
+    acceptInput(game,"b",{type:"input",x:0,z:0,guard:guarded});
+    acceptInput(game,"a",{type:"input",x:1,z:0,sprint:true,heavy:true});
+    for(let i=0;i<4;i++)stepMatch(game);
+    assert.ok(a.slideTime>0);
+    assert.ok(b.hp<100);
+    assert.equal(b.downTime>0,!guarded);
+    const hits=b.hitSeq;
+    for(let i=0;i<3;i++)stepMatch(game);
+    assert.equal(b.hitSeq,hits);
+  }
+});
+
 test("two players join opposite teams and only their own inputs move them", () => {
   const game=createMatch();
   assert.equal(joinMatch(game,{playerId:"a",name:"A"}),0);
@@ -186,6 +206,7 @@ test("jump kicks have an airborne attack and land",()=>{
   assert.ok(a.jumpHeight>.22);
   send(game,"a",{heavy:true,targetSlot:5});stepMatch(game);
   assert.equal(a.clip,"jumpkick");assert.ok(b.hp<75);
+  assert.ok(b.downTime>0&&b.jumpHeight>0,"An unblocked flying kick launches the rival");
   for(let i=0;i<16;i++)stepMatch(game);
   assert.equal(a.jumpHeight,0);
 });
