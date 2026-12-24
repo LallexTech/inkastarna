@@ -230,6 +230,9 @@ func process_touch_gestures() -> void:
 		var kind := str(intent.get("kind","world"))
 		last_touch_intent = kind
 		var slot := int(intent.get("slot",-1))
+		if hud.has_ball and rules.phase==FutsalRules.Phase.FOOTBALL and kind.begins_with("self_"):
+			if not bool(gesture["hold"]) and kind=="self_leg": hud.pending["shoot"] = true
+			continue
 		if not bool(gesture["hold"]) and kind.begins_with("self_"):
 			var nearby := closest_rival(selected)
 			if nearby!=null and flat(nearby.global_position-selected.global_position).length()<=2.25:
@@ -491,6 +494,7 @@ func online_step(delta: float) -> void:
 			if duration > 0 and clip not in ["idle","run","block"]: p.action(clip,duration)
 			else: p.play_clip(clip)
 	var ball_data: Dictionary = state.get("ball",{})
+	ball.last_touch = int(ball_data.get("last",-1))
 	var ball_target := Vector3(float(ball_data.get("x",0)),.22,float(ball_data.get("z",0)))
 	ball.global_position = ball_target if snap else ball.global_position.lerp(ball_target,minf(1,delta*20))
 	ball.visible = next_phase != 2 and next_phase != 3
@@ -568,6 +572,7 @@ func _physics_process(delta: float) -> void:
 	if hud.pressed("quality"):
 		quality_override = 1 if quality_override < 0 else (0 if quality_override == 1 else -1)
 		if quality_override >= 0: apply_render_quality(quality_override == 1)
+	hud.has_ball = controls_ball(selected,hud.has_ball)
 	process_touch_gestures()
 	update_target_lock()
 	if online != null:
@@ -683,7 +688,9 @@ func football_step(delta: float) -> void:
 			resolve_slide(p)
 			if valid_lock(locked_target) and p.slide_time<=0: p.face_target(locked_target,delta)
 			var wants_slide := hud.pressed("slide") or (hud.sprinting() and (human_heavy or human_leg or hud.pressed("fight_heavy")))
-			var sliding := wants_slide and move.length_squared() > .04 and p.start_slide(move)
+			if wants_slide and not hud.has_ball: p.queue_slide(move)
+			if hud.has_ball: p.slide_request = 0
+			var sliding := p.consume_slide(delta)
 			if hud.pressed("jump"): p.jump()
 			if hud.pressed("grab"): begin_grab(p,attack_target(p,false))
 			try_held_grab(p,false)
@@ -763,8 +770,21 @@ func dribble(p: FutsalAthlete, direction: Vector3, delta: float) -> void:
 	var desired := flat(target-ball.global_position)*7+p.facing*3.2
 	var velocity := ball.linear_velocity
 	var horizontal := flat(velocity).move_toward(desired.limit_length(7.5),delta*45)
-	ball.linear_velocity = Vector3(horizontal.x,velocity.y,horizontal.z)
+	# Settle low incoming balls instead of carrying their bounce into the dribble.
+	var vertical := 0.0 if ball.global_position.y < .48 else velocity.y
+	ball.linear_velocity = Vector3(horizontal.x,vertical,horizontal.z)
 	ball.last_touch = p.slot
+
+func controls_ball(p: FutsalAthlete, was_controlled: bool = false) -> bool:
+	if p == null or not p.visible or p.penalty > 0 or rules.phase != FutsalRules.Phase.FOOTBALL: return false
+	if ball.global_position.y > .85: return false
+	var distance := ball_distance(p)
+	if distance > (1.65 if was_controlled and ball.last_touch == p.slot else 1.30): return false
+	if ball.last_touch == p.slot: return true
+	for other in players:
+		if other != p and other.visible and other.penalty <= 0 and ball_distance(other)+.12 < distance:
+			return false
+	return distance <= 1.05
 
 func ball_distance(p: FutsalAthlete) -> float:
 	return flat(ball.global_position-p.global_position).length()
@@ -1044,7 +1064,7 @@ func update_hud() -> void:
 		var base := selected.global_position+Vector3.UP*(selected.jump_height+.10)
 		var top := base+Vector3.UP*(2.15*selected.body_dimensions.y)
 		if not camera.is_position_behind(base) and not camera.is_position_behind(top):
-			hud.touch_guide = {"base":camera.unproject_position(base),"top":camera.unproject_position(top)}
+			if not hud.has_ball: hud.touch_guide = {"base":camera.unproject_position(base),"top":camera.unproject_position(top)}
 	for p in players:
 		if p.grab_prepare_target==selected.slot:
 			hud.grab_warning = maxf(hud.grab_warning,p.grab_prepare_time)

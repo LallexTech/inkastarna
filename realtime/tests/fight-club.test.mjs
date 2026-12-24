@@ -307,3 +307,31 @@ test("a high jump clears another player while ground contacts still apply",async
   a.jumpHeight=0;resolvePlayerContacts(game);
   assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>0);
 });
+test("slide can be repeated after recovery even when the movement stick is released",()=>{
+  const game=createMatch();
+  joinMatch(game,{playerId:"a",name:"A"});
+  const a=game.players[0];
+  Object.assign(a,{x:0,z:0,fx:1,fz:0});
+  Object.assign(game.ball,{x:8,z:5,last:-1});
+  send(game,"a",{slide:true});stepMatch(game);
+  assert.ok(a.slideTime>0);
+  for(let i=0;i<24;i++)stepMatch(game);
+  assert.equal(a.slideTime,0);
+  send(game,"a",{slide:true});
+  for(let i=0;i<8;i++)stepMatch(game);
+  assert.ok(a.slideTime>0,"a second slide starts after the shared cooldown");
+});
+
+test("receiving and dribbling a ball never gives the player a jump",()=>{
+  const game=createMatch();
+  joinMatch(game,{playerId:"a",name:"A"});
+  const a=game.players[0];
+  Object.assign(a,{x:0,z:0,fx:1,fz:0});
+  for(const p of game.players)if(p!==a)p.penalty=30;
+  Object.assign(game.ball,{x:.7,z:0,vx:0,vz:0,last:-1});
+  for(let i=0;i<12;i++){
+    send(game,"a",{x:1,z:0});stepMatch(game);
+    assert.equal(a.jumpHeight,0);
+  }
+  assert.equal(game.ball.last,a.slot);
+});
