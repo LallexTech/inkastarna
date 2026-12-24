@@ -4,6 +4,7 @@ extends Control
 var score: Array[int] = [0,0]
 var seconds: float = 180.0
 var phase: int = 0
+var has_ball: bool = false
 var message: String = ""
 var submessage: String = ""
 var player_name: String = ""
@@ -80,15 +81,17 @@ func button_specs() -> Array[Dictionary]:
 	var bottom: float = size.y-72
 	var duel: bool = phase == FutsalRules.Phase.DUEL
 	var specs: Array[Dictionary] = [
-		{"id":"shoot" if not duel else "heavy","label":"SKOTT" if not duel else "SPARK","at":Vector2(right,bottom),"r":50.0},
-		{"id":"pass" if not duel else "light","label":"PASS" if not duel else "SLAG","at":Vector2(right-100,bottom),"r":38.0},
+		{"id":"shoot" if not duel and has_ball else "heavy","label":"SKOTT" if not duel and has_ball else "SPARK","at":Vector2(right,bottom),"r":50.0},
+		{"id":"pass" if not duel and has_ball else "light","label":"PASS" if not duel and has_ball else "SLAG","at":Vector2(right-100,bottom),"r":38.0},
 		{"id":"jump","label":"HOPP","at":Vector2(right,bottom-108),"r":39.0},
-		{"id":"guard","label":"BLOCK","at":Vector2(right-99,bottom-99),"r":38.0},
 		{"id":"menu","label":"•••","at":Vector2(size.x-48,164),"r":30.0}
 	]
+	if duel or not has_ball:
+		specs.append({"id":"guard","label":"BLOCK","at":Vector2(right-99,bottom-99),"r":38.0})
 	if not duel:
 		specs.append({"id":"switch","label":"BYT","at":Vector2(right-192,bottom),"r":32.0})
-		specs.append({"id":"slide","label":"GLID","at":Vector2(right-192,bottom-90),"r":32.0})
+		if not has_ball:
+			specs.append({"id":"slide","label":"GLID","at":Vector2(right-192,bottom-90),"r":32.0})
 	if menu_open:
 		for i: int in range(5):
 			var id: String = ["dodge","special","camera","quality","target"][i]
@@ -271,7 +274,8 @@ func _draw() -> void:
 				text_at("BLOCK",at+Vector2(-rad,20),rad*2,12)
 			else: text_at(spec["label"],at+Vector2(-rad,5),rad*2,15,DARK if id in ["shoot","heavy"] else LIGHT)
 		panel(Rect2(cx-278,size.y-38,556,34),Color(0.055,0.10,0.16,0.90))
-		text_at("Ben: spark/skott · huvud: slag · håll dig själv: grepp",Vector2(cx-275,size.y-15),550,16,LIGHT)
+		var touch_help := "SKOTT · PASS · HOPP · BYT" if has_ball else "Ben: spark · huvud: slag · håll dig själv: grepp"
+		text_at(touch_help,Vector2(cx-275,size.y-15),550,16,LIGHT)
 	else:
 		panel(Rect2(cx-410,size.y-52,820,34),Color(0.055,0.10,0.16,0.90))
 		var help: String = "WASD Rör · J/K Slå/sparka · L Block · H Hopp · U Grepp · T Sikta" if duel else "WASD Rör · Space Skott · F Pass · Shift+K Glid · H+K Flykick · U Grepp · Tab Byt"
