@@ -232,6 +232,7 @@ export function addCartoonDetails(doc, mats, variant) {
     }
     geometry(mat,head,pts,ix);
   }
+  if(!['shaved','capbeard','longbeard','shortpart'].includes(variant)) {
   ellipsoid('hair',head,[0,1.962,-.038],[.228,.145,.207]);
   ellipsoid('hair',head,[0,1.86,-.126],[.217,.195,.119]);
   if(variant==='slickback') {
@@ -266,6 +267,52 @@ export function addCartoonDetails(doc, mats, variant) {
   if(variant==='long' || variant==='buns') {
     ellipsoid('hair',head,[0,1.78,-.158],[.216,.255,.095]);
     if(variant==='buns') for(const s of [-1,1]) ellipsoid('hair',head,[s*.174,2.035,-.126],[.089,.091,.087]);
+  }
+  }
+  if(variant==='shortpart') {
+    ellipsoid('hair',head,[0,1.973,-.035],[.225,.112,.202]);
+    ellipsoid('hair',head,[0,1.86,-.143],[.212,.177,.09]);
+    for(let i=0;i<8;i++) {
+      const x=-.19+i*.052, lift=1-Math.abs(x)/.25;
+      const path=[[x,1.944,.143],[x-.03,2.025+lift*.025,.11],[x-.07,2.06,-.07],[x-.07,1.973,-.18]];
+      lock('hair',head,path,.041,.035);
+      if(i%2===0) lock('hairLight',head,path.map(p=>[p[0],p[1]+.014,p[2]+.01]),.004,.003);
+    }
+  }
+  if(variant==='capbeard' || variant==='longbeard') {
+    // A fitted beard follows the jaw surface, leaving the smile clear.
+    const pts=[], ix=[], rows=9, columns=32;
+    function beardPoint(u,t) {
+      const bottom=1.515+.043*Math.pow(Math.abs(u),1.5);
+      const top=1.629+.12*Math.pow(Math.abs(u),2);
+      const y=bottom+(top-bottom)*t;
+      let i=0; while(i<profile.length-2 && profile[i+1][0]<y) i++;
+      const a=profile[i],b=profile[i+1],f=clamp((y-a[0])/(b[0]-a[0]));
+      const rx=mix(a,b,f)[1], x=u*rx*.985;
+      return [x,y,faceZ(x,y)+.008];
+    }
+    for(let r=0;r<=rows;r++) for(let c=0;c<=columns;c++) {
+      pts.push(beardPoint(-1+2*c/columns,r/rows));
+      if(r<rows && c<columns) {
+        const a=r*(columns+1)+c,b=a+1,d=a+columns+1,e=d+1;
+        ix.push(a,b,d,b,e,d);
+      }
+    }
+    geometry('hair',head,pts,ix);
+    for(let i=0;i<9;i++) {
+      const u=-.78+i*.195;
+      const path=[.92,.68,.38,.12].map(t=>beardPoint(u*(.88+.12*t),t));
+      lock('hairLight',head,path,.004,.003,[1,0,0]);
+    }
+    if(variant==='longbeard') {
+      ellipsoid('hair',head,[0,1.49,.115],[.147,.13,.087]);
+      for(let i=0;i<7;i++) {
+        const x=(i-3)*.035, end=1.30+Math.abs(i-3)*.027;
+        const path=[[x,1.57,.14],[x*1.1,1.49,.20],[x*.75,1.40,.17],[x*.6,end,.14]];
+        lock('hair',head,path,.038,.035);
+        if(i%2===0) lock('hairLight',head,path.map(p=>[p[0],p[1],p[2]+.025]),.005,.004);
+      }
+    }
   }
   for(const s of [-1,1]) {
     const side=s>0?'l':'r', hand='hand_'+side, fore='lowerarm_'+side, foot='foot_'+side;

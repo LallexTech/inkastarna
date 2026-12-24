@@ -28,11 +28,8 @@ func run() -> void:
 	await physics_frame
 	check(game.players.size() == 10,"Ten athletes instantiated")
 	for p: FutsalAthlete in game.players:
-		var hats := p.visual.find_children("SantaHatAttachment","BoneAttachment3D",true,false)
-		check(hats.size() == 1,"Santa hat attached: "+p.model_id)
-		if not hats.is_empty():
-			var hat_height: float = hats[0].get_child(0).global_position.y-p.global_position.y
-			check(hat_height > 1.65*p.body_dimensions.y and hat_height < 2.7*p.body_dimensions.y,"Santa hat at head: "+p.model_id)
+		var caps := p.visual.find_children("PlayerCap","Node3D",true,false)
+		check((caps.size() == 1) == (p.model_id in ["tony","alexander","jesper","hampus"]),"Correct cap: "+p.model_id)
 		check(p.animation != null,"Imported animation player: "+p.model_id)
 		var skeletons := p.visual.find_children("*","Skeleton3D",true,false)
 		check(not skeletons.is_empty(),"Imported skeleton: "+p.model_id)

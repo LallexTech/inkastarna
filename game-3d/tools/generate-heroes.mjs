@@ -9,7 +9,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const source = path.join(here, 'hero-source');
 const destination = path.join(here, '../assets/heroes');
 const io = new NodeIO();
-const variants = ['parted', 'buzzed', 'bearded', 'long', 'buns', 'slickback'];
+const variants = ['parted', 'buzzed', 'bearded', 'long', 'buns', 'slickback', 'shaved', 'capbeard', 'longbeard', 'shortpart'];
 
 async function readSource() {
   const json = JSON.parse(fs.readFileSync(path.join(source, 'Superhero_Male_FullBody.gltf'), 'utf8'));
@@ -308,7 +308,7 @@ function addAnimations(doc) {
   doc.createAnimation('fall').addSampler(sampler).addChannel(channel);
 }
 fs.mkdirSync(destination, { recursive: true });
-for (const variant of variants) {
+for (const variant of (process.argv.slice(2).length ? process.argv.slice(2).filter(v=>variants.includes(v)) : variants)) {
   const doc = await readSource(), mats = materials(doc);
   prepareSculptedBody(doc, mats);
   addCartoonDetails(doc, mats, variant);

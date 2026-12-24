@@ -21,6 +21,7 @@ function run(args){
 }
 run(['--editor','--import']);
 run(['--script','res://tests/smoke.gd']);
+run(['--script','res://tests/caricature.gd']);
 fs.mkdirSync(output,{recursive:true});
 run(['--export-release','Web',path.join(output,'index.html')]);
 for(const name of ['index.html','index.js','index.wasm','index.pck']){
