@@ -63,6 +63,10 @@ var guard_lock: float = 0.0
 var jump_height: float = 0.0
 var jump_velocity: float = 0.0
 var air_attack: bool = false
+var slide_time: float = 0
+var slide_direction: Vector3 = Vector3.ZERO
+var slide_hit: bool = false
+var slide_ball_hit: bool = false
 var grapple_time: float = 0.0
 var grapple_target: int = -1
 var grapple_by: int = -1
@@ -254,7 +258,8 @@ func update_reaction_pose(delta: float) -> void:
 			var turn := smoothstep(.12,.95,grapple_progress)
 			throw_lean = (-1.55 if grapple_variant in ["slam","nelson"] else 1.55)*turn
 			lift = (.90 if grapple_variant=="slam" else .38 if grapple_variant=="nelson" else .16)*arc
-	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway)+air_lean+throw_lean,blend)
+	var slide_pose := -1.05 * smoothstep(0,.12,slide_time) if slide_time > 0 else 0.0
+	visual.rotation.x = lerpf(visual.rotation.x,fall_direction*(1.55*fallen+.30*sway)+air_lean+throw_lean+slide_pose,blend)
 	visual.rotation.z = lerpf(visual.rotation.z,(-1 if hit_sequence%2==0 else 1)*.15*sway,blend)
 	visual.position.y = .06*fallen+jump_height+lift
 
@@ -275,6 +280,7 @@ func tick_reaction(delta: float, duel: bool = false) -> void:
 	update_reaction_pose(delta)
 
 func knock_down() -> void:
+	slide_time = 0
 	thrown_fall = false
 	down_duration = 5.4
 	down_time = down_duration
@@ -313,6 +319,9 @@ func apply_profile(profile: Dictionary) -> void:
 		load_model("frigolito-blue" if team == 0 else "frigolito-red")
 
 func reset_at(at: Vector3) -> void:
+	slide_time = 0
+	slide_hit = false
+	slide_ball_hit = false
 	global_position = at
 	velocity = Vector3.ZERO
 	impulse = Vector3.ZERO
@@ -378,6 +387,18 @@ func jump() -> void:
 	action_remaining = 0
 	play_clip("jump")
 
+func start_slide(direction: Vector3) -> bool:
+	if cooldown > 0 or stunned > 0 or down_time > 0 or jump_height > 0 or stamina < 20 or grapple_by >= 0 or grapple_target >= 0 or grab_prepare_target >= 0:
+		return false
+	slide_direction = Vector3(direction.x,0,direction.z).normalized() if direction.length_squared() > .04 else facing
+	slide_time = .52
+	slide_hit = false
+	slide_ball_hit = false
+	stamina -= 20
+	cooldown = .9
+	action("kick",.52)
+	return true
+
 func face_target(target: FutsalAthlete, delta: float) -> void:
 	var offset := target.global_position-global_position
 	offset.y = 0
@@ -402,6 +423,7 @@ func activate_boost() -> bool:
 	return true
 
 func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
+	slide_time = maxf(0,slide_time-delta)
 	cooldown = maxf(0,cooldown-delta)
 	ability_cooldown = maxf(0,ability_cooldown-delta)
 	var was_boosted: bool = boost > 0
@@ -449,6 +471,8 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 	if action_remaining > 0: pace *= 0.55
 	if stunned > 0: pace = 0
 	var target: Vector3 = intent * pace
+	if slide_time > 0 and stunned <= 0:
+		target = slide_direction * (7.5+5*slide_time/.52)
 	var acceleration: float = 23.0 + acceleration_rating*3
 	if boost > 0 and ability_id == "frigolit": acceleration *= 1.7
 	velocity.x = move_toward(velocity.x,target.x,acceleration*delta)
@@ -461,7 +485,7 @@ func drive(direction: Vector3, sprint: bool, guard: bool, delta: float) -> void:
 	velocity.x = saved.x
 	velocity.z = saved.z
 	impulse = impulse.move_toward(Vector3.ZERO,18.0*delta)
-	if intent.length_squared() > 0.05 and stunned <= 0 and action_remaining <= 0:
+	if intent.length_squared() > 0.05 and stunned <= 0 and action_remaining <= 0 and slide_time <= 0:
 		facing = intent.normalized()
 	visual.rotation.y = lerp_angle(visual.rotation.y,atan2(facing.x,facing.z),minf(1,delta*15))
 	if action_remaining <= 0:

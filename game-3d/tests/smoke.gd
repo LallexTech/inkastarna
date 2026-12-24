@@ -89,6 +89,21 @@ func run() -> void:
 	first.drive(Vector3.ZERO,false,false,.15)
 	check(first.jump_height > .22,"Jump rises")
 	check(FutsalCombat.attack(first,second,true,false) and first.air_attack,"Airborne heavy attack kicks")
+	check(second.down_time > 0 and second.jump_height > 0,"An unblocked flying kick launches the rival")
+	first.reset_at(Vector3(-.65,0,0))
+	second.reset_at(Vector3(.65,0,0))
+	second.health = 100
+	first.facing = Vector3.RIGHT
+	check(first.start_slide(Vector3.RIGHT),"Slide starts with movement direction")
+	game.resolve_slide(first)
+	check(second.down_time > 0 and second.down_time <= 1.15,"Slide trips a nearby rival")
+	var slide_health := second.health
+	game.resolve_slide(first)
+	check(second.health == slide_health,"A slide hits each rival once")
+	check(game.ball.collision_layer == 4 and (first.collision_mask & game.ball.collision_layer) == 0,"Running cannot step onto the ball")
+	game.possession_lock = 0
+	game.ball.reset(Vector3(0,.3,0))
+	second.reset_at(second.home)
 	first.reset_at(Vector3(-.65,0,0))
 	second.reset_at(Vector3(.65,0,0))
 	second.health = 100
