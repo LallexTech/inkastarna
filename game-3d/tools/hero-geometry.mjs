@@ -232,7 +232,7 @@ export function addCartoonDetails(doc, mats, variant) {
     }
     geometry(mat,head,pts,ix);
   }
-  if(!['shaved','capbeard','longbeard','shortpart'].includes(variant)) {
+  if(!['shaved','capbeard','longbeard','shortpart','shortbeard'].includes(variant)) {
   ellipsoid('hair',head,[0,1.962,-.038],[.228,.145,.207]);
   ellipsoid('hair',head,[0,1.86,-.126],[.217,.195,.119]);
   if(variant==='slickback') {
@@ -269,7 +269,7 @@ export function addCartoonDetails(doc, mats, variant) {
     if(variant==='buns') for(const s of [-1,1]) ellipsoid('hair',head,[s*.174,2.035,-.126],[.089,.091,.087]);
   }
   }
-  if(variant==='shortpart') {
+  if(variant==='shortpart' || variant==='shortbeard') {
     ellipsoid('hair',head,[0,1.973,-.035],[.225,.112,.202]);
     ellipsoid('hair',head,[0,1.86,-.143],[.212,.177,.09]);
     for(let i=0;i<8;i++) {
@@ -279,7 +279,7 @@ export function addCartoonDetails(doc, mats, variant) {
       if(i%2===0) lock('hairLight',head,path.map(p=>[p[0],p[1]+.014,p[2]+.01]),.004,.003);
     }
   }
-  if(variant==='capbeard' || variant==='longbeard') {
+  if(variant==='capbeard' || variant==='longbeard' || variant==='shortbeard') {
     // A fitted beard follows the jaw surface, leaving the smile clear.
     const pts=[], ix=[], rows=9, columns=32;
     function beardPoint(u,t) {
@@ -298,11 +298,11 @@ export function addCartoonDetails(doc, mats, variant) {
         ix.push(a,b,d,b,e,d);
       }
     }
-    geometry('hair',head,pts,ix);
+    geometry(variant==='shortbeard'?'beard':'hair',head,pts,ix);
     for(let i=0;i<9;i++) {
       const u=-.78+i*.195;
       const path=[.92,.68,.38,.12].map(t=>beardPoint(u*(.88+.12*t),t));
-      lock('hairLight',head,path,.004,.003,[1,0,0]);
+      lock(variant==='shortbeard'?'beardLight':'hairLight',head,path,.004,.003,[1,0,0]);
     }
     if(variant==='longbeard') {
       ellipsoid('hair',head,[0,1.49,.115],[.147,.13,.087]);
