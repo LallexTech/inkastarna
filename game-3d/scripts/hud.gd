@@ -10,6 +10,7 @@ var submessage: String = ""
 var player_name: String = ""
 var rival_name: String = ""
 var stamina: float = 100
+var slide_recovery: float = 0
 var health: float = 100
 var guard_energy: float = 100
 var guard_lock: float = 0
@@ -268,6 +269,8 @@ func _draw() -> void:
 			var id: String = spec["id"]
 			draw_circle(at,rad,Color(0.94,0.69,0.27,0.87) if id in ["shoot","heavy"] else Color(0.08,0.15,0.23,0.84))
 			draw_arc(at,rad,0,TAU,40,GOLD if id=="guard" and grab_warning>0 else Color("#c1d0df"),4 if id=="guard" and grab_warning>0 else 2,true)
+			if id=="slide" and slide_recovery>0:
+				draw_arc(at,rad-3,-PI/2,-PI/2+TAU*(1-clampf(slide_recovery/.5,0,1)),40,GOLD,4,true)
 			if id=="guard":
 				var shield := PackedVector2Array([at+Vector2(-9,-12),at+Vector2(9,-12),at+Vector2(8,0),at+Vector2(0,6),at+Vector2(-8,0)])
 				draw_colored_polygon(shield,GOLD if grab_warning>0 else LIGHT)

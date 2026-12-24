@@ -3,8 +3,6 @@
   const tracks = [
     { title: "Inkastarna – In på planen", url: "/api/fight-club/anthem" },
     { title: "Inkastarna – Lås igen målet", url: "/api/fight-club/anthem?track=keepers" },
-    { title: "Inkastarna – Kalmar till hallen", url: "/api/fight-club/anthem?track=kalmar" },
-    { title: "Inkastarna – Vi håller ihop", url: "/api/fight-club/anthem?track=together" },
   ];
   let enabled = true, index = 0, audio, activated = false;
   try { enabled = localStorage.getItem("fight-club-music") !== "off"; } catch {}

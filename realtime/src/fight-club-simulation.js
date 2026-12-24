@@ -71,7 +71,7 @@ export function createMatch() {
       dodge:0,guardTime:0,guard:false,combo:0,comboTime:0,strikeCount:0,headbuttCount:0,boost:0,boostCooldown:0,
       clip:"idle",clipTime:0,input:null,inputAge:10,balance:100,balanceDelay:0,downTime:0,downDuration:0,impactX:0,impactZ:0,hitSeq:0,fallDir:-1,
       hpDelay:0,guardEnergy:100,guardDelay:0,guardLock:0,jumpHeight:0,jumpVelocity:0,airAttack:false,lockSlot:-1,
-      slideTime:0,slideX:0,slideZ:0,slideHit:false,slideBallHit:false,slideRequest:0,slideRequestX:0,slideRequestZ:0,
+      slideTime:0,slideRecovery:0,slideX:0,slideZ:0,slideHit:false,slideBallHit:false,slideRequest:0,slideRequestX:0,slideRequestZ:0,
       grappleTime:0,grappleTarget:-1,grappleBy:-1,grappleX:0,grappleZ:0,grappleCount:0,grappleVariant:"slam",grappleDuration:0,
       grabPrepareTime:0,grabPrepareTarget:-1,thrownFall:false};
   });
@@ -87,7 +87,7 @@ export function hydrateMatch(game) {
     p.impactX??=0;p.impactZ??=0;p.hitSeq??=0;p.fallDir??=-1;
     p.hpDelay??=0;p.guardEnergy??=100;p.guardDelay??=0;p.guardLock??=0;
     p.jumpHeight??=0;p.jumpVelocity??=0;p.airAttack??=false;p.lockSlot??=-1;
-    p.slideTime??=0;p.slideX??=0;p.slideZ??=0;p.slideHit??=false;p.slideBallHit??=false;p.slideRequest??=0;p.slideRequestX??=0;p.slideRequestZ??=0;
+    p.slideTime??=0;p.slideRecovery??=0;p.slideX??=0;p.slideZ??=0;p.slideHit??=false;p.slideBallHit??=false;p.slideRequest??=0;p.slideRequestX??=0;p.slideRequestZ??=0;
     p.grappleTime??=0;p.grappleTarget??=-1;p.grappleBy??=-1;p.grappleX??=0;p.grappleZ??=0;
     p.grappleCount??=0;p.grappleVariant??="slam";p.grappleDuration??=0;
     p.grabPrepareTime??=0;p.grabPrepareTarget??=-1;
@@ -141,9 +141,9 @@ export function acceptInput(game,owner,message) {
 }
 function clip(p,name,duration){p.clip=name;p.clipTime=duration;}
 function startSlide(p,dx,dz){
-  if(p.cooldown>0||p.stun>0||p.downTime>0||p.jumpHeight>0||p.stamina<20||p.grappleBy>=0||p.grappleTarget>=0||p.grabPrepareTarget>=0||length(dx,dz)<.1)return false;
+  if(p.cooldown>0||p.slideTime>0||p.slideRecovery>0||p.stun>0||p.downTime>0||p.jumpHeight>0||p.grappleBy>=0||p.grappleTarget>=0||p.grabPrepareTarget>=0||length(dx,dz)<.1)return false;
   [p.slideX,p.slideZ]=unit(dx,dz);p.slideTime=.52;p.slideHit=false;p.slideBallHit=false;
-  p.stamina-=20;p.cooldown=.9;clip(p,"kick",.52);return true;
+  p.stamina=Math.max(0,p.stamina-8);p.cooldown=.52;clip(p,"kick",.52);return true;
 }
 function claimBall(game,p,stolen=false){
   const b=game.ball;
@@ -334,7 +334,7 @@ function resetPositions(game) {
     p.balance=100;p.balanceDelay=0;p.downTime=0;p.downDuration=0;p.impactX=0;p.impactZ=0;
     p.hpDelay=0;p.guardEnergy=100;p.guardDelay=0;p.guardLock=0;
     p.jumpHeight=0;p.jumpVelocity=0;p.airAttack=false;p.lockSlot=-1;
-    p.slideTime=0;p.slideHit=false;p.slideBallHit=false;
+    p.slideTime=0;p.slideRecovery=0;p.slideRequest=0;p.slideHit=false;p.slideBallHit=false;
     p.grappleTime=0;p.grappleTarget=-1;p.grappleBy=-1;
     p.grabPrepareTime=0;p.grabPrepareTarget=-1;
     p.thrownFall=false;
@@ -422,8 +422,11 @@ export function stepMatch(game,dt=1/20) {
     for(const key of ["balanceDelay","downTime"])p[key]=Math.max(0,p[key]-dt);
     if(wasDown&&p.downTime===0){p.balance=65;p.stun=0;if(p.hp<=0)p.hp=100;p.hpDelay=1;}
     if(!p.balanceDelay&&!p.downTime)p.balance=Math.min(100,p.balance+13*dt);
+    const wasSliding=p.slideTime>0;
+    p.slideRecovery=Math.max(0,p.slideRecovery-dt);
     for(const key of ["penalty","stun","cooldown","dodge","comboTime","clipTime","boost","boostCooldown","hpDelay","guardDelay","guardLock","slideTime"])
       p[key]=Math.max(0,p[key]-dt);
+    if(wasSliding&&p.slideTime===0){p.slideRecovery=.5;p.cooldown=Math.max(p.cooldown,.5);}
     if(!p.hpDelay&&!p.downTime&&game.phase!==2)p.hp=Math.min(100,p.hp+7*dt);
     if(!p.comboTime)p.combo=0;
     if(!p.clipTime)p.clip="idle";
@@ -469,10 +472,10 @@ export function stepMatch(game,dt=1/20) {
     const [dx,dz]=unit(input.x??0,input.z??0);
     if(locked&&p.stun<=0&&p.slideTime<=0){[p.fx,p.fz]=unit(locked.x-p.x,locked.z-p.z);}
     else if((dx||dz)&&p.stun<=0&&p.clipTime<=0&&p.slideTime<=0){p.fx=dx;p.fz=dz;}
-    const running=input.sprint===true&&p.stamina>1&&(dx!==0||dz!==0);
+    const running=input.sprint===true&&p.stamina>1&&p.slideRecovery<=0&&(dx!==0||dz!==0);
     p.stamina=clamp(p.stamina+(running?-22:16)*dt,0,100);
     let pace=(4.4+((p.profile.speed??3)-3)*.35)*(running?1.47:1)*(guard?.5:1)*(p.clipTime>0&&p.clip!=="jump"?.55:1)*(p.boost>0?(p.profile.abilityId==="rom-och-cola"?1.4:1.25):1);
-    if(p.stun>0)pace=0;
+    if(p.stun>0||p.slideRecovery>0)pace=0;
     // Velocity decays quickly after hits and dodges.
     const decay=Math.exp(-10*dt);
     const slidePace=p.slideTime>0&&p.stun<=0?7.5+5*p.slideTime/.52:0;
@@ -496,8 +499,8 @@ export function stepMatch(game,dt=1/20) {
       const ball=game.ball,d=length(ball.x-p.x,ball.z-p.z);
       slideContact(game,p);
       const controlled=ball.carrier===p.slot;
-      if(!controlled&&(input.slide||(running&&(input.heavy||input.fightHeavy||input.touchLeg)))){
-        p.slideRequest=.35;
+      if(!controlled&&(input.slide||(input.sprint===true&&(input.heavy||input.fightHeavy||input.touchLeg)))){
+        p.slideRequest=1.1;
         [p.slideRequestX,p.slideRequestZ]=dx||dz?[dx,dz]:[p.fx,p.fz];
       }
       if(controlled)p.slideRequest=0;
@@ -567,11 +570,11 @@ export function snapshot(game,slot) {
     clock:game.clock,score:game.score,scorer:game.scorer,challenger:game.challenger,
     targetSlot:game.players[slot]?.lockSlot??-1,
     players:game.players.map(p=>{
-      const {slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,owner,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir,guardEnergy,guardLock,jumpHeight,slideTime,grappleTarget,grappleBy}=p;
+      const {slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,owner,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir,guardEnergy,guardLock,jumpHeight,slideTime,slideRecovery,grappleTarget,grappleBy}=p;
       const source=grappleBy>=0?game.players[grappleBy]:p;
       const grappleVariant=source?.grappleVariant??"slam";
       const grappleProgress=source?.grappleTarget>=0?clamp(1-source.grappleTime/Math.max(.01,source.grappleDuration),0,1):0;
-      return {slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,human:owner!==null,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir,guardEnergy,guardLock,jumpHeight,slideTime,grappleTarget,grappleBy,grappleVariant,grappleProgress,grabPrepareTime:p.grabPrepareTime,grabPrepareTarget:p.grabPrepareTarget,thrownFall:p.thrownFall};
+      return {slot,team,x,z,fx,fz,hp,stamina,penalty,clip,clipTime,human:owner!==null,name,model,boostCooldown,stun,downTime,downDuration,hitSeq,balance,fallDir,guardEnergy,guardLock,jumpHeight,slideTime,slideRecovery,grappleTarget,grappleBy,grappleVariant,grappleProgress,grabPrepareTime:p.grabPrepareTime,grabPrepareTarget:p.grabPrepareTarget,thrownFall:p.thrownFall};
     }),
     ball:{...game.ball}};
 }
