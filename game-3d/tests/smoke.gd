@@ -111,8 +111,10 @@ func run() -> void:
 	check(game.ball.collision_layer == 4 and (first.collision_mask & game.ball.collision_layer) == 0,"Running cannot step onto the ball")
 	game.rules.phase = FutsalRules.Phase.FOOTBALL
 	game.ball.reset(first.global_position+Vector3(.7,.22,0))
-	game.ball.last_touch = first.slot
+	game.ball.claim(first.slot)
 	check(game.controls_ball(first),"Ball carrier is recognized")
+	game.update_hud()
+	check(first.possession_ring.visible and not second.possession_ring.visible,"Only the carrier has a possession ring")
 	game.hud.phase = FutsalRules.Phase.FOOTBALL
 	game.hud.has_ball = true
 	var ids: Array = game.hud.button_specs().map(func(button: Dictionary): return button["id"])
@@ -120,6 +122,22 @@ func run() -> void:
 	game.hud.has_ball = false
 	ids = game.hud.button_specs().map(func(button: Dictionary): return button["id"])
 	check("slide" in ids and "guard" in ids,"Defensive controls return without the ball")
+	first.reset_at(Vector3(-.65,0,0))
+	second.reset_at(Vector3(.65,0,0))
+	first.facing = Vector3.RIGHT
+	second.facing = Vector3.LEFT
+	second.blocking = true
+	game.ball.reset(Vector3(0,.23,0))
+	game.ball.claim(second.slot)
+	check(not game.steal_ball(first,second),"A front block protects possession")
+	second.blocking = false
+	game.possession_lock = 0
+	check(game.kick_ball(first,false) and game.ball.carrier_slot == first.slot,"A close kick steals possession")
+	check(not game.steal_ball(second,first),"New possession has a short protection window")
+	first.cooldown = 0
+	check(game.kick_ball(first,false) and game.ball.carrier_slot == -1,"Shooting releases possession")
+	game.update_hud()
+	check(not first.possession_ring.visible,"The possession ring disappears on a shot")
 	game.possession_lock = 0
 	game.ball.reset(Vector3(0,.3,0))
 	second.reset_at(second.home)
